@@ -8,7 +8,7 @@
 <meta name="color-scheme" content="dark light">
 <title>h</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css?v=5">
+<link rel="stylesheet" href="/style.css?v=6">
 </head>
 <body>
 <header class="bar">
@@ -29,6 +29,7 @@
     <div id="nodes"></div>
   </div>
   <div class="hint" id="hint">اضغط «＋ عقدة» وأضف أول عنصر. اسحب النقطة أسفل أي عقدة لربطها بعقدة ثانية.</div>
+  <button id="side" class="btn side" aria-label="المهام الجانبية" title="المهام الجانبية">☑</button>
   <div class="zoom">
     <button id="zin" class="btn ic" aria-label="تكبير">＋</button>
     <button id="zout" class="btn ic" aria-label="تصغير">－</button>
@@ -44,13 +45,14 @@
   <button data-a="png">تصدير الخريطة كصورة (PNG)</button>
   <button data-a="accounts">إدارة الحسابات</button>
   <button data-a="types">تسمية الأنواع</button>
-  <button data-a="sample">إضافة بيانات تجريبية</button>
+  <button data-a="side">المهام الجانبية</button>
+  <button data-a="sync">المزامنة بين الأجهزة</button>
   <button data-a="clear" class="danger">مسح كل شيء</button>
   <p class="note">البيانات تُحفظ في متصفحك فقط. لا تكتب كلمات مرور أو مفاتيح هنا.</p>
 </div>
 <input id="file" type="file" accept="application/json,.json" hidden>
 <div id="dlg" class="dlg" hidden><div class="box" id="dbox"></div></div>
 <div id="toast" class="toast" hidden></div>
-<script src="/app.js?v=5"></script>
+<script src="/app.js?v=6"></script>
 </body>
 </html>

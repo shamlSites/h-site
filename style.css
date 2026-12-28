@@ -154,3 +154,11 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
   .btn,.menubox button,.chip{transition:none}
   .btn:active,.menubox button:active,.chip:active{transform:none}
 }
+
+.side{position:absolute;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;font-size:18px;padding:0;z-index:5}
+.side[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:#ff9f43;color:#1b1206;font-size:12px;font-weight:800;display:grid;place-items:center;box-shadow:0 0 0 3px var(--bg)}
+.node .todo.in{background:transparent;color:#ff9f43;border:2px solid #ff9f43}
+.dlg .tk{display:flex;gap:6px;align-items:center}
+.dlg .tk input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--acc)}
+.dlg .tk.done .tx{text-decoration:line-through;opacity:.55}
+.dlg .tk .x{background:none;border:0;font-size:20px;cursor:pointer;color:var(--mut)}

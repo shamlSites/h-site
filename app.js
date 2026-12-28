@@ -17,7 +17,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-let S = { nodes: [], edges: [], accounts: [], types: {}, view: { x: 0, y: 0, k: 1 }, theme: "dark" };
+let S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], t: 0, view: { x: 0, y: 0, k: 1 }, theme: "dark" };
 let sel = null;               // {kind:"node"|"edge", id}
 let off = new Set();          // أنواع مخفية بالفلتر
 let query = "";
@@ -25,7 +25,7 @@ let undoStack = [], last = "";
 let storageWarned = false;
 
 /* ---------- التخزين ---------- */
-const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types });
+const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks });
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { if (!storageWarned) { storageWarned = true; toast("التخزين غير متاح في هذا المتصفح. صدّر نسخة احتياطية."); } }
@@ -56,19 +56,19 @@ function clean(d) {
     edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
-  return { nodes, edges, accounts, types, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
+  return { nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
 }
 function commit() {
   const now = snap();
-  if (now !== last) { undoStack.push(last); if (undoStack.length > 40) undoStack.shift(); last = now; }
+  if (now !== last) { undoStack.push(last); if (undoStack.length > 40) undoStack.shift(); last = now; touch(); }
   persist(); $("#undo").disabled = !undoStack.length;
 }
 function undo() {
   if (!undoStack.length) return;
   const prev = JSON.parse(undoStack.pop() || '{"nodes":[],"edges":[]}');
-  S.nodes = prev.nodes || []; S.edges = prev.edges || []; S.accounts = prev.accounts || []; S.types = prev.types || {}; applyTypes(); renderChips(); last = snap();
+  S.nodes = prev.nodes || []; S.edges = prev.edges || []; S.accounts = prev.accounts || []; S.types = prev.types || {}; S.tasks = prev.tasks || []; applyTypes(); renderChips(); last = snap();
   if (sel && !find(sel)) sel = null;
-  persist(); renderAll(); $("#undo").disabled = !undoStack.length;
+  touch(); persist(); renderAll(); sideBadge(); $("#undo").disabled = !undoStack.length;
 }
 let ct; const commitSoon = () => { clearTimeout(ct); ct = setTimeout(commit, 600); };
 
@@ -94,7 +94,6 @@ function hiddenSet() {
     const q = [...(kids[r.id] || [])], vis = new Set([r.id]);
     while (q.length) { const c = q.pop(); if (vis.has(c)) continue; vis.add(c); hid.add(c); (kids[c] || []).forEach((x) => q.push(x)); }
   });
-  S.nodes.filter((n) => n.collapsed).forEach((r) => hid.delete(r.id));
   return hid;
 }
 
@@ -118,13 +117,13 @@ function renderChips() {
 const openTasks = (n) => (n.tasks || []).filter((t) => !t.d).length;
 function renderNodes() {
   const hid = hiddenSet(), wrap = $("#nodes"); wrap.innerHTML = "";
-  const count = {}, hasKid = new Set(S.edges.map((e) => e.a)); // عدد الفروع المخفية لكل جذر
+  const ht = {}, count = {}, hasKid = new Set(S.edges.map((e) => e.a)); // عدد الفروع المخفية لكل جذر
   if (S.nodes.some((n) => n.collapsed)) {
     const kids = {}; S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
     S.nodes.filter((n) => n.collapsed).forEach((r) => {
       const q = [...(kids[r.id] || [])], vis = new Set([r.id]); let c = 0;
       while (q.length) { const x = q.pop(); if (vis.has(x)) continue; vis.add(x); c++; (kids[x] || []).forEach((y) => q.push(y)); }
-      count[r.id] = c;
+      count[r.id] = c; ht[r.id] = [...vis].filter((i) => i !== r.id).reduce((a, i) => a + openTasks(nodeById(i) || {}), 0);
     });
   }
   S.nodes.forEach((n) => {
@@ -137,7 +136,7 @@ function renderNodes() {
       ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
       ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
       ${hasKid.has(n.id) ? `<button class="fold${n.collapsed ? " on" : ""}" type="button" title="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}" aria-label="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}">${n.collapsed ? "+" + (count[n.id] || "") : "−"}</button>` : ""}
-      ${openTasks(n) ? `<span class="todo" title="مهام غير مكتملة">${openTasks(n)}</span>` : ""}
+      ${openTasks(n) + (ht[n.id] || 0) ? `<span class="todo${ht[n.id] ? " in" : ""}" title="${ht[n.id] ? "تشمل مهام داخل الفروع المطوية" : "مهام غير مكتملة"}">${openTasks(n) + (ht[n.id] || 0)}</span>` : ""}
       ${accName(n.account) ? `<span class="acc" title="الحساب">${esc(accName(n.account))}</span>` : ""}
       <div class="dot" title="اسحب لربطها بعقدة أخرى"></div>`;
     wrap.appendChild(el);
@@ -290,6 +289,88 @@ function drawTasks(n) {
   $$("#tk [data-r]").forEach((c) => (c.onclick = () => { n.tasks.splice(+c.dataset.r, 1); sync(); drawTasks(n); }));
   $("#tkNew").onkeydown = (e) => { if (e.key !== "Enter") return; const v = e.target.value.trim(); if (!v) return; if (n.tasks.length >= 30) return toast("وصلت للحد الأقصى"); n.tasks.push({ t: v, d: false }); sync(); drawTasks(n); $("#tkNew").focus(); };
 }
+
+/* ---------- المهام الجانبية ---------- */
+$("#side").onclick = () => openSide();
+function sideBadge() { const n = S.tasks.filter((t) => !t.d).length, b = $("#side"); if (!b) return; b.dataset.n = n || ""; b.setAttribute("aria-label", "المهام الجانبية" + (n ? " (" + n + ")" : "")); }
+function openSide() {
+  const draw = () => {
+    dlg(`<h3>المهام الجانبية</h3><p class="note">مهام عامة غير مرتبطة بعقدة معينة.</p>
+      <div class="rows">${S.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة"><input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") || '<p class="note">لا توجد مهام.</p>'}</div>
+      <div class="row"><input id="stNew" placeholder="مهمة جديدة ثم Enter" maxlength="100"><button class="btn pri" id="stAdd">إضافة</button></div>
+      <div class="row end">${S.tasks.some((t) => t.d) ? '<button class="btn" id="stClr">حذف المنجز</button>' : ""}<button class="btn" id="dClose">تم</button></div>`);
+    const sync = () => { commit(); sideBadge(); };
+    const add = () => { const v = $("#stNew").value.trim(); if (!v) return; if (S.tasks.length >= 60) return toast("وصلت للحد الأقصى"); S.tasks.push({ t: v, d: false }); sync(); draw(); $("#stNew").focus(); };
+    $("#stAdd").onclick = add; $("#stNew").onkeydown = (e) => { if (e.key === "Enter") add(); };
+    $("#dClose").onclick = () => ($("#dlg").hidden = true);
+    const clr = $("#stClr"); if (clr) clr.onclick = () => { S.tasks = S.tasks.filter((t) => !t.d); sync(); draw(); };
+    $$("#dbox [data-i]").forEach((c) => (c.onchange = () => { S.tasks[+c.dataset.i].d = c.checked; sync(); draw(); }));
+    $$("#dbox [data-t]").forEach((c) => (c.onchange = () => { const v = c.value.trim(); if (v) S.tasks[+c.dataset.t].t = v; else S.tasks.splice(+c.dataset.t, 1); sync(); draw(); }));
+    $$("#dbox [data-r]").forEach((c) => (c.onclick = () => { S.tasks.splice(+c.dataset.r, 1); sync(); draw(); }));
+  };
+  draw();
+}
+
+/* ---------- المزامنة بين الأجهزة ---------- */
+const SYNCK = "khareeta-sync";
+let SY = (() => { try { return JSON.parse(localStorage.getItem(SYNCK)) || {}; } catch (e) { return {}; } })(), syT, syState = SY.id ? "جاهز" : "";
+const saveSY = () => { try { localStorage.setItem(SYNCK, JSON.stringify(SY)); } catch (e) {} };
+const touch = () => { S.t = Date.now(); syncSoon(); };
+function syncSoon() { if (!SY.id) return; clearTimeout(syT); syT = setTimeout(push, 1500); }
+async function keyOf(pass) {
+  const te = new TextEncoder(), base = await crypto.subtle.importKey("raw", te.encode(pass), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: te.encode("h-khareeta-v1"), iterations: 150000, hash: "SHA-256" }, base, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function api(method, body, keep) {
+  const r = await fetch("/api/data", { method, headers: { "x-key": SY.id, "content-type": "application/json" }, body, keepalive: !!keep, cache: "no-store" });
+  if (!r.ok) throw new Error(String(r.status));
+  return method === "GET" ? r.json() : null;
+}
+async function push(keep) {
+  if (!SY.id) return;
+  try { await api("PUT", JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t, theme: S.theme }), keep); syState = "تمت المزامنة"; }
+  catch (e) { syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر" : "تعذّرت المزامنة"; }
+  syUi();
+}
+async function pull(force) {
+  if (!SY.id) return;
+  try {
+    const { data } = await api("GET");
+    if (data && Array.isArray(data.nodes) && (force || (+data.t || 0) > (S.t || 0))) {
+      const v = S.view, th = S.theme; S = clean(data); S.view = v; S.theme = th; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
+      persist(); sel = null; renderAll(); sideBadge(); syState = "تم التحديث من السيرفر";
+    } else { if (!data || (+data.t || 0) < (S.t || 0)) await push(); syState = "تمت المزامنة"; }
+  } catch (e) { syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر" : "تعذّرت المزامنة"; }
+  syUi();
+}
+function syUi() { const el = $("#syState"); if (el) el.textContent = syState; }
+function openSync() {
+  const draw = () => {
+    dlg(SY.id ? `<h3>المزامنة</h3><p class="note">هذا الجهاز مربوط. أي تعديل ينتقل لبقية الأجهزة المربوطة بنفس الكلمة.</p>
+      <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p>
+      <div class="row end"><button class="btn" id="syNow">مزامنة الآن</button><button class="btn danger" id="syOff">فصل هذا الجهاز</button><button class="btn" id="dClose">تم</button></div>`
+    : `<h3>المزامنة</h3><p class="note">اكتب كلمة مزامنة طويلة (جملة من 4 كلمات أو أكثر). أدخل نفس الكلمة في الجوال ليظهر نفس المحتوى. لا تستخدم كلمة مرور حسابك، ولا تشاركها.</p>
+      <div class="row"><input id="syPass" type="password" autocomplete="off" placeholder="كلمة المزامنة" maxlength="100"><button class="btn pri" id="syOn">ربط</button></div>
+      <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p><div class="row end"><button class="btn" id="dClose">إغلاق</button></div>`);
+    $("#dClose").onclick = () => ($("#dlg").hidden = true);
+    const now = $("#syNow"); if (now) now.onclick = async () => { syState = "…"; syUi(); await pull(); await push(); };
+    const off = $("#syOff"); if (off) off.onclick = () => { SY = {}; saveSY(); syState = ""; draw(); };
+    const on = $("#syOn"); if (on) { const go = async () => {
+      const p = $("#syPass").value.trim(); if (p.length < 12) { syState = "الكلمة قصيرة (12 حرفًا على الأقل)"; syUi(); return; }
+      syState = "…"; syUi(); SY = { id: await keyOf(p) }; saveSY();
+      try {
+        const { data } = await api("GET");
+        if (data && data.nodes && data.nodes.length && S.nodes.length && !confirm("يوجد محتوى محفوظ بهذه الكلمة. هل تستبدل محتوى هذا الجهاز به؟")) { await push(); }
+        else if (data && data.nodes) await pull(true); else await push();
+        syState = "تمت المزامنة";
+      } catch (e) { SY = {}; saveSY(); syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر بعد" : "تعذّر الاتصال"; }
+      draw();
+    }; on.onclick = go; $("#syPass").onkeydown = (e) => { if (e.key === "Enter") go(); }; }
+  };
+  draw();
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); else if (SY.id) { clearTimeout(syT); push(true); } });
 function accSelect(cur, id) {
   if (!S.accounts.length) return `<button class="btn" id="${id}-add" type="button" style="width:100%">＋ أضف حساباتك أولًا</button>`;
   return `<select id="${id}"><option value="">بدون</option>${S.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === cur ? "selected" : ""}>${esc(a.name || "بدون اسم")}</option>`).join("")}</select>`;
@@ -339,7 +420,7 @@ function addEdge(a, b) {
 const board = $("#board"), ptrs = new Map();
 let mode = null, drag = null, pinch = null, moved = false;
 board.addEventListener("pointerdown", (ev) => {
-  if (ev.target.closest(".zoom,.hint,a.lk")) return;
+  if (ev.target.closest(".zoom,.hint,a.lk,.side")) return;
   board.setPointerCapture && board.setPointerCapture(ev.pointerId);
   ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (ptrs.size === 2) { startPinch(); return; }
@@ -421,17 +502,6 @@ function fit() {
 
 /* ---------- القائمة والتصدير ---------- */
 function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
-function sample() {
-  const N = (id, x, y, title, type, emoji, note, url) => ({ id, x, y, title, type, emoji, note: note || "", url: url || "", collapsed: false });
-  const nodes = [
-    N("claude", 400, 40, "Claude", "ai", "🧠", "برمجة وتحليل وكتابة"), N("manus", 40, 40, "Manus", "ai", "🤖", "مهام لوحات التحكم"),
-    N("nlm", 760, 40, "NotebookLM", "ai", "📓", "أسئلة من الكتب"), N("cue", 40, 300, "Cue", "ai", "📱", "تنبيهات وتذكيرات"),
-    N("qm", 760, 280, "QuizMark", "project", "✅", "اختبارات من ملاحظاتك"), N("abj", 400, 300, "أبجد", "project", "🔤", "لعبة حيوان نبات"),
-    N("cf", 400, 560, "Cloudflare", "app", "☁️", "استضافة ونشر"), N("gh", 760, 560, "GitHub", "account", "🐙", "المستودعات"), N("shaml", 40, 560, "شمل", "project", "🌐", "صفحة الأعمال"),
-  ];
-  const E = (a, b, label) => ({ id: uid(), a, b, label: label || "" });
-  return { nodes, edges: [E("claude", "abj", "بناء"), E("claude", "qm", "بناء"), E("nlm", "qm", "أسئلة"), E("manus", "cue"), E("abj", "cf", "نشر"), E("qm", "cf", "نشر"), E("gh", "cf", "ربط"), E("cue", "shaml", "تنبيهات"), E("claude", "gh", "رفع")] };
-}
 async function pngExport() {
   const hid = hiddenSet(), ns = S.nodes.filter((n) => !hid.has(n.id)); if (!ns.length) return toast("لا توجد عقد للتصدير");
   try { await document.fonts.ready; } catch (e) {}
@@ -483,19 +553,14 @@ $("#menu").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; }
 document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest("#menuBox,#menu")) menu.hidden = true; });
 menu.addEventListener("click", (e) => {
   const a = e.target.dataset.a; if (!a) return; menu.hidden = true;
-  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 2, nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types }, null, 1)], { type: "application/json" }));
+  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 3, nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks }, null, 1)], { type: "application/json" }));
   if (a === "import") $("#file").click();
   if (a === "png") pngExport();
   if (a === "accounts") openAccounts();
   if (a === "types") openTypes();
-  if (a === "sample") {
-    if (S.nodes.length && !confirm("ستُضاف البيانات التجريبية إلى خريطتك الحالية. متابعة؟")) return;
-    const d = sample(), map = {}, dx = S.nodes.length ? 1100 : 0;
-    d.nodes.forEach((n) => { const nid = uid(); map[n.id] = nid; n.id = nid; n.x += dx; });
-    d.edges.forEach((ed) => { ed.a = map[ed.a]; ed.b = map[ed.b]; });
-    S.nodes.push(...d.nodes); S.edges.push(...d.edges); commit(); renderNodes(); fit();
-  }
-  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; S.accounts = []; sel = null; commit(); renderNodes(); renderPanel(); fit(); }
+  if (a === "side") openSide();
+  if (a === "sync") openSync();
+  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; S.accounts = []; S.tasks = []; sel = null; sideBadge(); commit(); renderNodes(); renderPanel(); fit(); }
 });
 $("#file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -503,7 +568,7 @@ $("#file").onchange = async (e) => {
     if (f.size > 2e6) throw 0; const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.nodes)) throw 0;
     const c = clean(d); if (!c.nodes.length) throw 0;
     if (S.nodes.length && !confirm("سيستبدل الاستيراد خريطتك الحالية. متابعة؟")) return;
-    S.nodes = c.nodes; S.edges = c.edges; S.accounts = c.accounts; S.types = c.types; applyTypes(); sel = null; commit(); renderChips(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
+    S.nodes = c.nodes; S.edges = c.edges; S.accounts = c.accounts; S.types = c.types; S.tasks = c.tasks; applyTypes(); sel = null; commit(); renderChips(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
   } catch (er) { toast("الملف غير صالح"); }
 };
 
@@ -525,12 +590,11 @@ document.addEventListener("keydown", (e) => {
 /* ---------- البدء ---------- */
 (function init() {
   const had = load(); applyTypes();
-  if (!had) { const d = sample(); S.nodes = d.nodes; S.edges = d.edges; S.view = { x: 0, y: 0, k: 1 }; }
   setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
   last = snap();
-  renderAll();
+  renderAll(); sideBadge(); pull();
   if (!had) fit(); else applyView();
   commit(); undoStack = []; $("#undo").disabled = true;
-  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, drawEdges };
+  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
 })();
