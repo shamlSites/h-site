@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#14171f">
+<title>خريطتي</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css?v=1">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">خريطتي</div>
+  <input id="q" class="search" type="search" placeholder="ابحث…" autocomplete="off" aria-label="بحث">
+  <div class="tools">
+    <button id="add" class="btn pri" title="عقدة جديدة">＋ عقدة</button>
+    <button id="undo" class="btn ic" title="تراجع (Ctrl+Z)" aria-label="تراجع">↶</button>
+    <button id="theme" class="btn ic" title="الوضع" aria-label="الوضع">☾</button>
+    <button id="menu" class="btn ic" title="القائمة" aria-label="القائمة">☰</button>
+  </div>
+</header>
+<div class="chips" id="chips" aria-label="تصفية حسب النوع"></div>
+
+<main id="board" class="board" tabindex="0" aria-label="لوحة الخريطة">
+  <div id="world" class="world">
+    <svg id="edges" class="edges" width="1" height="1" overflow="visible"></svg>
+    <div id="nodes"></div>
+  </div>
+  <div class="hint" id="hint">اسحب اللوحة للتحريك، واستخدم عجلة الفأرة أو القرصة للتكبير. اضغط «＋ عقدة» لتبدأ، واسحب النقطة السفلى من أي عقدة لربطها بغيرها.</div>
+  <div class="zoom">
+    <button id="zin" class="btn ic" aria-label="تكبير">＋</button>
+    <button id="zout" class="btn ic" aria-label="تصغير">－</button>
+    <button id="zfit" class="btn ic" aria-label="عرض الكل" title="عرض الكل">⤢</button>
+  </div>
+</main>
+
+<aside id="panel" class="panel" hidden aria-live="polite"></aside>
+
+<div id="menuBox" class="menubox" hidden>
+  <button data-a="json">تصدير نسخة احتياطية (JSON)</button>
+  <button data-a="import">استيراد نسخة احتياطية</button>
+  <button data-a="png">تصدير الخريطة كصورة (PNG)</button>
+  <button data-a="sample">إضافة بيانات تجريبية</button>
+  <button data-a="clear" class="danger">مسح كل شيء</button>
+  <p class="note">البيانات تُحفظ في متصفحك فقط. لا تكتب كلمات مرور أو مفاتيح هنا.</p>
+</div>
+<input id="file" type="file" accept="application/json,.json" hidden>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js?v=1"></script>
+</body>
+</html>

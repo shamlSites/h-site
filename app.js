@@ -1,0 +1,449 @@
+"use strict";
+/* خريطتي — خريطة مفاهيمية شخصية. كل شيء محلي في المتصفح. */
+const TYPES = {
+  ai:      { name: "ذكاء اصطناعي", em: "🧠" },
+  account: { name: "حساب",         em: "👤" },
+  project: { name: "مشروع",        em: "🛠️" },
+  app:     { name: "موقع / تطبيق", em: "🌐" },
+  image:   { name: "صور",          em: "🖼️" },
+  idea:    { name: "فكرة",         em: "💡" },
+};
+const KEY = "khareeta-v1";
+const NW = 190, SNAP = 20, MAXN = 400;
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+let S = { nodes: [], edges: [], view: { x: 0, y: 0, k: 1 }, theme: "dark" };
+let sel = null;               // {kind:"node"|"edge", id}
+let off = new Set();          // أنواع مخفية بالفلتر
+let query = "";
+let undoStack = [], last = "";
+let storageWarned = false;
+
+/* ---------- التخزين ---------- */
+const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges });
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { if (!storageWarned) { storageWarned = true; toast("التخزين غير متاح في هذا المتصفح. صدّر نسخة احتياطية."); } }
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY); if (!raw) return false;
+    const d = JSON.parse(raw); if (!d || !Array.isArray(d.nodes)) return false;
+    S = clean(d); return true;
+  } catch (e) { return false; }
+}
+function clean(d) {
+  const ids = new Set(), nodes = [];
+  (d.nodes || []).slice(0, MAXN).forEach((n) => {
+    if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
+    ids.add(n.id);
+    nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: TYPES[n.type] ? n.type : "idea",
+      emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed });
+  });
+  const seen = new Set(), edges = [];
+  (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
+    if (!e || !ids.has(e.a) || !ids.has(e.b) || e.a === e.b) return;
+    const k = e.a + ">" + e.b; if (seen.has(k)) return; seen.add(k);
+    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, label: String(e.label || "").slice(0, 40) });
+  });
+  const v = d.view || {};
+  return { nodes, edges, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
+}
+function commit() {
+  const now = snap();
+  if (now !== last) { undoStack.push(last); if (undoStack.length > 40) undoStack.shift(); last = now; }
+  persist(); $("#undo").disabled = !undoStack.length;
+}
+function undo() {
+  if (!undoStack.length) return;
+  const prev = JSON.parse(undoStack.pop() || '{"nodes":[],"edges":[]}');
+  S.nodes = prev.nodes || []; S.edges = prev.edges || []; last = snap();
+  if (sel && !find(sel)) sel = null;
+  persist(); renderAll(); $("#undo").disabled = !undoStack.length;
+}
+let ct; const commitSoon = () => { clearTimeout(ct); ct = setTimeout(commit, 600); };
+
+/* ---------- أدوات ---------- */
+const nodeById = (id) => S.nodes.find((n) => n.id === id);
+const find = (s) => (s.kind === "node" ? nodeById(s.id) : S.edges.find((e) => e.id === s.id));
+const nel = (id) => document.getElementById("n-" + id);
+function safeUrl(u) {
+  u = (u || "").trim(); if (!u) return "";
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : ""; } catch (e) { return ""; }
+}
+const host = (u) => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return u; } };
+let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); }
+const color = (t) => `var(--t-${t})`;
+
+/* ---------- الفروع المطوية ---------- */
+function hiddenSet() {
+  const hid = new Set(), kids = {};
+  S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
+  S.nodes.filter((n) => n.collapsed).forEach((r) => {
+    const q = [...(kids[r.id] || [])], vis = new Set([r.id]);
+    while (q.length) { const c = q.pop(); if (vis.has(c)) continue; vis.add(c); hid.add(c); (kids[c] || []).forEach((x) => q.push(x)); }
+  });
+  S.nodes.filter((n) => n.collapsed).forEach((r) => hid.delete(r.id));
+  return hid;
+}
+
+/* ---------- الرسم ---------- */
+function applyView() {
+  const { x, y, k } = S.view;
+  $("#world").style.transform = `translate(${x}px,${y}px) scale(${k})`;
+  const b = $("#board").style, g = k < 0.5 ? 100 * k : SNAP * k;
+  b.setProperty("--g", g + "px"); b.setProperty("--G", 100 * k + "px");
+  b.setProperty("--bx", x + "px"); b.setProperty("--by", y + "px");
+}
+function renderChips() {
+  const c = $("#chips"); c.innerHTML = "";
+  Object.entries(TYPES).forEach(([k, v]) => {
+    const b = document.createElement("button"); b.className = "chip" + (off.has(k) ? " off" : "");
+    b.style.setProperty("--c", color(k)); b.innerHTML = `<i></i>${esc(v.name)}`;
+    b.onclick = () => { off.has(k) ? off.delete(k) : off.add(k); renderChips(); updateDim(); };
+    c.appendChild(b);
+  });
+}
+function renderNodes() {
+  const hid = hiddenSet(), wrap = $("#nodes"); wrap.innerHTML = "";
+  const count = {}; // عدد الفروع المخفية لكل جذر
+  if (S.nodes.some((n) => n.collapsed)) {
+    const kids = {}; S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
+    S.nodes.filter((n) => n.collapsed).forEach((r) => {
+      const q = [...(kids[r.id] || [])], vis = new Set([r.id]); let c = 0;
+      while (q.length) { const x = q.pop(); if (vis.has(x)) continue; vis.add(x); c++; (kids[x] || []).forEach((y) => q.push(y)); }
+      count[r.id] = c;
+    });
+  }
+  S.nodes.forEach((n) => {
+    if (hid.has(n.id)) return;
+    const el = document.createElement("div"); el.className = "node"; el.id = "n-" + n.id; el.dataset.id = n.id;
+    el.style.cssText = `left:${n.x}px;top:${n.y}px;--c:${color(n.type)}`;
+    const url = safeUrl(n.url);
+    el.innerHTML = `<div class="tt"><span class="em">${esc(n.emoji || TYPES[n.type].em)}</span><span>${esc(n.title || "بدون اسم")}</span></div>
+      <div class="ty">${esc(TYPES[n.type].name)}</div>
+      ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
+      ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
+      ${count[n.id] ? `<span class="col">+${count[n.id]}</span>` : ""}
+      <div class="dot" title="اسحب لربطها بعقدة أخرى"></div>`;
+    wrap.appendChild(el);
+  });
+  drawEdges(); updateDim();
+}
+function rect(id) { const el = nel(id), n = nodeById(id); if (!el || !n) return null; return { x: n.x, y: n.y, w: NW, h: el.offsetHeight }; }
+function anchors(A, B) {
+  const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
+  const dx = bc.x - ac.x, dy = bc.y - ac.y; let p1, p2, c1, c2;
+  const vertical = Math.abs(dy) > Math.abs(dx) * 0.55 + (A.h + B.h) / 4;
+  if (vertical) {
+    const down = dy > 0; p1 = { x: ac.x, y: down ? A.y + A.h : A.y }; p2 = { x: bc.x, y: down ? B.y : B.y + B.h };
+    const o = Math.max(40, Math.abs(dy) / 2); c1 = { x: p1.x, y: p1.y + (down ? o : -o) }; c2 = { x: p2.x, y: p2.y + (down ? -o : o) };
+  } else {
+    const right = dx > 0; p1 = { x: right ? A.x + A.w : A.x, y: ac.y }; p2 = { x: right ? B.x : B.x + B.w, y: bc.y };
+    const o = Math.max(40, Math.abs(dx) / 2); c1 = { x: p1.x + (right ? o : -o), y: p1.y }; c2 = { x: p2.x + (right ? -o : o), y: p2.y };
+  }
+  return [p1, c1, c2, p2];
+}
+const bez = (p, t) => { const u = 1 - t; return { x: u * u * u * p[0].x + 3 * u * u * t * p[1].x + 3 * u * t * t * p[2].x + t * t * t * p[3].x, y: u * u * u * p[0].y + 3 * u * u * t * p[1].y + 3 * u * t * t * p[2].y + t * t * t * p[3].y }; };
+function drawEdges() {
+  const svg = $("#edges"); let h = "";
+  S.edges.forEach((e) => {
+    const A = rect(e.a), B = rect(e.b); if (!A || !B) return;
+    const p = anchors(A, B), d = `M${p[0].x},${p[0].y} C${p[1].x},${p[1].y} ${p[2].x},${p[2].y} ${p[3].x},${p[3].y}`;
+    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10;
+    const ar = `M${p[3].x},${p[3].y} L${p[3].x - s * Math.cos(ang - 0.45)},${p[3].y - s * Math.sin(ang - 0.45)} L${p[3].x - s * Math.cos(ang + 0.45)},${p[3].y - s * Math.sin(ang + 0.45)}Z`;
+    const m = bez(p, 0.5);
+    h += `<g data-e="${e.id}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" d="${d}"/><path d="${ar}" fill="currentColor" style="color:inherit" class="vis ah"/><path class="hit" d="${d}"/>${e.label ? `<text x="${m.x}" y="${m.y + 4}">${esc(e.label)}</text>` : ""}</g>`;
+  });
+  svg.innerHTML = h;
+  svg.querySelectorAll(".ah").forEach((p) => { p.style.fill = "var(--mut)"; p.style.stroke = "none"; });
+  svg.querySelectorAll("g.sel .ah").forEach((p) => (p.style.fill = "var(--acc)"));
+  svg.querySelectorAll("path.hit").forEach((p) => (p.style.pointerEvents = "stroke"));
+}
+function updateDim() {
+  const q = query.trim().toLowerCase(), nb = new Set(), ne = new Set();
+  if (sel && sel.kind === "node") {
+    nb.add(sel.id); S.edges.forEach((e) => { if (e.a === sel.id || e.b === sel.id) { nb.add(e.a); nb.add(e.b); ne.add(e.id); } });
+  } else if (sel && sel.kind === "edge") {
+    const e = S.edges.find((x) => x.id === sel.id); if (e) { nb.add(e.a); nb.add(e.b); ne.add(e.id); }
+  }
+  S.nodes.forEach((n) => {
+    const el = nel(n.id); if (!el) return;
+    const text = (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name).toLowerCase();
+    const match = q && text.includes(q);
+    let dim = off.has(n.type) || (q && !match) || (sel && !q && !nb.has(n.id));
+    el.classList.toggle("dim", !!dim); el.classList.toggle("hit", !!match && !off.has(n.type));
+    el.classList.toggle("sel", !!(sel && sel.kind === "node" && sel.id === n.id));
+  });
+  document.querySelectorAll("#edges g").forEach((g) => {
+    const id = g.dataset.e, e = S.edges.find((x) => x.id === id); if (!e) return;
+    const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name).toLowerCase();
+    const dimmed = off.has(na.type) || off.has(nb2.type) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && !q && !ne.has(id));
+    g.classList.toggle("dim", !!dimmed);
+    g.classList.toggle("sel", !!(sel && sel.kind === "edge" && sel.id === id));
+  });
+  $("#hint").hidden = S.nodes.length > 0;
+}
+function renderAll() { renderChips(); renderNodes(); applyView(); renderPanel(); document.documentElement.dataset.theme = S.theme; }
+
+/* ---------- اللوحة الجانبية ---------- */
+function renderPanel() {
+  const p = $("#panel");
+  if (!sel || !find(sel)) { p.hidden = true; p.innerHTML = ""; return; }
+  p.hidden = false;
+  if (sel.kind === "node") {
+    const n = nodeById(sel.id), hasKids = S.edges.some((e) => e.a === n.id);
+    p.innerHTML = `<h3>عقدة <button class="x" id="px" aria-label="إغلاق">×</button></h3>
+      <div><label for="f-t">الاسم</label><input id="f-t" maxlength="80" value="${esc(n.title)}"></div>
+      <div class="row"><div><label for="f-e">رمز</label><input id="f-e" maxlength="4" value="${esc(n.emoji)}" placeholder="${esc(TYPES[n.type].em)}"></div>
+        <div><label for="f-y">النوع</label><select id="f-y">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></div></div>
+      <div><label for="f-u">الرابط (اختياري)</label><input id="f-u" dir="ltr" maxlength="300" value="${esc(n.url)}" placeholder="example.com"></div>
+      <div><label for="f-n">ملاحظة</label><textarea id="f-n" maxlength="600" placeholder="لا تكتب كلمات مرور أو مفاتيح هنا">${esc(n.note)}</textarea></div>
+      <div class="acts">${hasKids ? `<button class="btn" id="f-c">${n.collapsed ? "فتح الفروع" : "طيّ الفروع"}</button>` : ""}<button class="btn" id="f-d">نسخ</button><button class="btn danger" id="f-x">حذف</button></div>`;
+    const bind = (id, key, after) => { const el = $(id); el.addEventListener("input", () => { n[key] = el.value; after && after(); commitSoon(); }); el.addEventListener("change", () => { commit(); }); };
+    bind("#f-t", "title", refreshNode); bind("#f-e", "emoji", refreshNode); bind("#f-u", "url", refreshNode); bind("#f-n", "note", refreshNode);
+    $("#f-y").onchange = (e) => { n.type = e.target.value; refreshNode(); commit(); $("#f-e").placeholder = TYPES[n.type].em; };
+    if (hasKids) $("#f-c").onclick = () => { n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); };
+    $("#f-d").onclick = () => { if (S.nodes.length >= MAXN) return toast("وصلت للحد الأقصى"); const c = { ...n, id: uid(), x: n.x + 40, y: n.y + 40, collapsed: false }; S.nodes.push(c); sel = { kind: "node", id: c.id }; commit(); renderNodes(); renderPanel(); };
+    $("#f-x").onclick = delSel;
+  } else {
+    const e = S.edges.find((x) => x.id === sel.id), A = nodeById(e.a), B = nodeById(e.b);
+    p.innerHTML = `<h3>رابط <button class="x" id="px" aria-label="إغلاق">×</button></h3>
+      <div class="note" style="font-size:13px;color:var(--mut)">${esc(A.title || "…")} ← ${esc(B.title || "…")}</div>
+      <div><label for="f-l">اسم الرابط (اختياري)</label><input id="f-l" maxlength="40" value="${esc(e.label)}" placeholder="مثال: بناء، نشر، يستخدم"></div>
+      <div class="acts"><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
+    $("#f-l").addEventListener("input", (ev) => { e.label = ev.target.value; drawEdges(); updateDim(); commitSoon(); });
+    $("#f-l").addEventListener("change", commit);
+    $("#f-r").onclick = () => { const t = e.a; e.a = e.b; e.b = t; commit(); renderNodes(); renderPanel(); };
+    $("#f-x").onclick = delSel;
+  }
+  $("#px").onclick = () => select(null);
+}
+function refreshNode() {
+  const n = nodeById(sel.id), el = nel(n.id); if (!el) return;
+  const url = safeUrl(n.url);
+  el.style.setProperty("--c", color(n.type));
+  el.querySelector(".em").textContent = n.emoji || TYPES[n.type].em;
+  el.querySelector(".tt span:last-child").textContent = n.title || "بدون اسم";
+  el.querySelector(".ty").textContent = TYPES[n.type].name;
+  let nt = el.querySelector(".nt"); if (n.note) { if (!nt) { nt = document.createElement("div"); nt.className = "nt"; el.querySelector(".ty").after(nt); } nt.textContent = n.note; } else if (nt) nt.remove();
+  let lk = el.querySelector(".lk"); if (url) { if (!lk) { lk = document.createElement("a"); lk.className = "lk"; lk.target = "_blank"; lk.rel = "noopener noreferrer"; el.querySelector(".dot").before(lk); } lk.href = url; lk.textContent = host(url); } else if (lk) lk.remove();
+  drawEdges(); updateDim();
+}
+function select(s) { sel = s; renderPanelAndMarks(); }
+function renderPanelAndMarks() { drawEdges(); updateDim(); renderPanel(); }
+function delSel() {
+  if (!sel) return;
+  if (sel.kind === "node") { S.edges = S.edges.filter((e) => e.a !== sel.id && e.b !== sel.id); S.nodes = S.nodes.filter((n) => n.id !== sel.id); }
+  else S.edges = S.edges.filter((e) => e.id !== sel.id);
+  sel = null; commit(); renderNodes(); renderPanel();
+}
+
+/* ---------- إضافة ---------- */
+function boardCenter() { const b = $("#board").getBoundingClientRect(); return toWorld(b.left + b.width / 2, b.top + b.height / 2); }
+function toWorld(px, py) { const b = $("#board").getBoundingClientRect(), v = S.view; return { x: (px - b.left - v.x) / v.k, y: (py - b.top - v.y) / v.k }; }
+const snapv = (v) => Math.round(v / SNAP) * SNAP;
+function addNode(x, y, type) {
+  if (S.nodes.length >= MAXN) { toast("وصلت للحد الأقصى من العقد"); return null; }
+  const n = { id: uid(), x: snapv(x - NW / 2), y: snapv(y - 40), title: "", type: type || "idea", emoji: "", url: "", note: "", collapsed: false };
+  S.nodes.push(n); commit(); sel = { kind: "node", id: n.id }; renderNodes(); renderPanel();
+  setTimeout(() => { const t = $("#f-t"); t && t.focus(); }, 30);
+  return n;
+}
+function addEdge(a, b) {
+  if (a === b) return null;
+  let e = S.edges.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)); if (e) { toast("الرابط موجود مسبقًا"); return e; }
+  e = { id: uid(), a, b, label: "" }; S.edges.push(e); commit(); return e;
+}
+
+/* ---------- التفاعل ---------- */
+const board = $("#board"), ptrs = new Map();
+let mode = null, drag = null, pinch = null, moved = false;
+board.addEventListener("pointerdown", (ev) => {
+  if (ev.target.closest(".zoom,.hint,a.lk")) return;
+  board.setPointerCapture && board.setPointerCapture(ev.pointerId);
+  ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (ptrs.size === 2) { startPinch(); return; }
+  moved = false;
+  const dot = ev.target.closest(".dot"), nodeEl = ev.target.closest(".node"), edgeEl = ev.target.closest("#edges g");
+  if (dot && nodeEl) { const id = nodeEl.dataset.id; mode = "link"; drag = { from: id, x: ev.clientX, y: ev.clientY }; return; }
+  if (nodeEl) { const n = nodeById(nodeEl.dataset.id); const w = toWorld(ev.clientX, ev.clientY); mode = "node"; drag = { n, ox: w.x - n.x, oy: w.y - n.y, sx: ev.clientX, sy: ev.clientY, el: nodeEl }; return; }
+  if (edgeEl && ev.target.classList.contains("hit")) { mode = "edge"; drag = { id: edgeEl.dataset.e, sx: ev.clientX, sy: ev.clientY }; return; }
+  mode = "pan"; drag = { sx: ev.clientX, sy: ev.clientY, vx: S.view.x, vy: S.view.y }; board.classList.add("pan");
+});
+board.addEventListener("pointermove", (ev) => {
+  if (ptrs.has(ev.pointerId)) ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (pinch && ptrs.size >= 2) { doPinch(); return; }
+  if (!mode) return;
+  const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+  if (!moved && Math.hypot(ev.clientX - (drag.sx ?? drag.x), ev.clientY - (drag.sy ?? drag.y)) > 4) moved = true;
+  if (mode === "pan") { S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; applyView(); }
+  else if (mode === "node" && moved) {
+    const w = toWorld(ev.clientX, ev.clientY); drag.n.x = w.x - drag.ox; drag.n.y = w.y - drag.oy;
+    drag.el.style.left = drag.n.x + "px"; drag.el.style.top = drag.n.y + "px"; drag.el.classList.add("drag"); drawEdges();
+  } else if (mode === "link") { drawTmp(ev.clientX, ev.clientY); markTarget(ev.clientX, ev.clientY); }
+});
+function end(ev) {
+  const had = ptrs.delete(ev.pointerId);
+  if (pinch) { if (ptrs.size < 2) { pinch = null; mode = null; commitView(); } return; }
+  board.classList.remove("pan");
+  if (!mode) return;
+  if (mode === "pan") { if (!moved) select(null); commitView(); }
+  else if (mode === "node") {
+    if (moved) { drag.n.x = snapv(drag.n.x); drag.n.y = snapv(drag.n.y); drag.el.style.left = drag.n.x + "px"; drag.el.style.top = drag.n.y + "px"; drag.el.classList.remove("drag"); commit(); drawEdges(); }
+    else select({ kind: "node", id: drag.n.id });
+  } else if (mode === "edge") { select({ kind: "edge", id: drag.id }); }
+  else if (mode === "link") {
+    clearTmp(); const el = document.elementFromPoint(ev.clientX, ev.clientY), t = el && el.closest(".node");
+    if (moved) {
+      if (t && t.dataset.id !== drag.from) { const e = addEdge(drag.from, t.dataset.id); renderNodes(); if (e) select({ kind: "edge", id: e.id }); }
+      else if (!t && board.contains(el)) { const w = toWorld(ev.clientX, ev.clientY), src = nodeById(drag.from), n = addNode(w.x, w.y, src ? src.type : "idea"); if (n) { addEdge(drag.from, n.id); renderNodes(); } }
+    } else select({ kind: "node", id: drag.from });
+  }
+  mode = null; drag = null;
+}
+board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
+function commitView() { persist(); }
+function drawTmp(px, py) {
+  const A = rect(drag.from); if (!A) return; const w = toWorld(px, py), svg = $("#edges");
+  let t = svg.querySelector(".tmp"); if (!t) { t = document.createElementNS("http://www.w3.org/2000/svg", "path"); t.setAttribute("class", "tmp"); svg.appendChild(t); }
+  t.setAttribute("d", `M${A.x + A.w / 2},${A.y + A.h} L${w.x},${w.y}`);
+}
+function clearTmp() { const t = $("#edges .tmp"); t && t.remove(); document.querySelectorAll(".node.tgt").forEach((n) => n.classList.remove("tgt")); }
+function markTarget(px, py) {
+  document.querySelectorAll(".node.tgt").forEach((n) => n.classList.remove("tgt"));
+  const el = document.elementFromPoint(px, py), t = el && el.closest(".node"); if (t && t.dataset.id !== drag.from) t.classList.add("tgt");
+}
+function startPinch() {
+  const [a, b] = [...ptrs.values()]; mode = "pinch"; drag = null;
+  pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: S.view.k, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, vx: S.view.x, vy: S.view.y }; board.classList.remove("pan");
+}
+function doPinch() {
+  const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y), k = clampK(pinch.k * d / pinch.d), br = board.getBoundingClientRect();
+  const wx = (pinch.cx - br.left - pinch.vx) / pinch.k, wy = (pinch.cy - br.top - pinch.vy) / pinch.k;
+  const ncx = (a.x + b.x) / 2, ncy = (a.y + b.y) / 2;
+  S.view.k = k; S.view.x = ncx - br.left - wx * k; S.view.y = ncy - br.top - wy * k; applyView();
+}
+const clampK = (k) => Math.min(3, Math.max(0.15, k));
+function zoomAt(px, py, f) {
+  const br = board.getBoundingClientRect(), v = S.view, k = clampK(v.k * f), wx = (px - br.left - v.x) / v.k, wy = (py - br.top - v.y) / v.k;
+  v.k = k; v.x = px - br.left - wx * k; v.y = py - br.top - wy * k; applyView(); persist();
+}
+board.addEventListener("wheel", (ev) => { ev.preventDefault(); zoomAt(ev.clientX, ev.clientY, Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0016))); }, { passive: false });
+function fit() {
+  const hid = hiddenSet(), ns = S.nodes.filter((n) => !hid.has(n.id)); const br = board.getBoundingClientRect();
+  if (!ns.length) { S.view = { x: br.width / 2, y: br.height / 2, k: 1 }; applyView(); return; }
+  let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+  ns.forEach((n) => { const r = rect(n.id); if (!r) return; x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y); x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h + 14); });
+  const top = 110, pad = 30, w = x2 - x1, h = y2 - y1, k = clampK(Math.min((br.width - pad * 2) / w, (br.height - top - pad) / h, 1.2));
+  S.view = { k, x: (br.width - w * k) / 2 - x1 * k, y: top + (br.height - top - pad - h * k) / 2 - y1 * k }; applyView(); persist();
+}
+
+/* ---------- القائمة والتصدير ---------- */
+function download(name, blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function sample() {
+  const N = (id, x, y, title, type, emoji, note, url) => ({ id, x, y, title, type, emoji, note: note || "", url: url || "", collapsed: false });
+  const nodes = [
+    N("claude", 400, 40, "Claude", "ai", "🧠", "برمجة وتحليل وكتابة"), N("manus", 40, 40, "Manus", "ai", "🤖", "مهام لوحات التحكم"),
+    N("nlm", 760, 40, "NotebookLM", "ai", "📓", "أسئلة من الكتب"), N("cue", 40, 300, "Cue", "ai", "📱", "تنبيهات وتذكيرات"),
+    N("qm", 760, 280, "QuizMark", "project", "✅", "اختبارات من ملاحظاتك"), N("abj", 400, 300, "أبجد", "project", "🔤", "لعبة حيوان نبات"),
+    N("cf", 400, 560, "Cloudflare", "app", "☁️", "استضافة ونشر"), N("gh", 760, 560, "GitHub", "account", "🐙", "المستودعات"), N("shaml", 40, 560, "شمل", "project", "🌐", "صفحة الأعمال"),
+  ];
+  const E = (a, b, label) => ({ id: uid(), a, b, label: label || "" });
+  return { nodes, edges: [E("claude", "abj", "بناء"), E("claude", "qm", "بناء"), E("nlm", "qm", "أسئلة"), E("manus", "cue"), E("abj", "cf", "نشر"), E("qm", "cf", "نشر"), E("gh", "cf", "ربط"), E("cue", "shaml", "تنبيهات"), E("claude", "gh", "رفع")] };
+}
+async function pngExport() {
+  const hid = hiddenSet(), ns = S.nodes.filter((n) => !hid.has(n.id)); if (!ns.length) return toast("لا توجد عقد للتصدير");
+  try { await document.fonts.ready; } catch (e) {}
+  const R = {}; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
+  ns.forEach((n) => { const r = rect(n.id); R[n.id] = r; x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y); x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h + 14); });
+  const pad = 60, W = x2 - x1 + pad * 2, H = y2 - y1 + pad * 2, sc = Math.min(2, 8000 / Math.max(W, H)), cv = document.createElement("canvas");
+  cv.width = Math.round(W * sc); cv.height = Math.round(H * sc); const c = cv.getContext("2d"); c.scale(sc, sc); c.translate(pad - x1, pad - y1);
+  const cs = getComputedStyle(document.documentElement), V = (n) => cs.getPropertyValue(n).trim();
+  c.fillStyle = V("--bg"); c.fillRect(x1 - pad, y1 - pad, W, H);
+  c.strokeStyle = V("--grid2"); c.lineWidth = 1; c.beginPath();
+  for (let gx = Math.floor((x1 - pad) / 100) * 100; gx < x2 + pad; gx += 100) { c.moveTo(gx, y1 - pad); c.lineTo(gx, y2 + pad); }
+  for (let gy = Math.floor((y1 - pad) / 100) * 100; gy < y2 + pad; gy += 100) { c.moveTo(x1 - pad, gy); c.lineTo(x2 + pad, gy); } c.stroke();
+  c.direction = "rtl"; c.textBaseline = "alphabetic";
+  S.edges.forEach((e) => {
+    if (!R[e.a] || !R[e.b]) return; const p = anchors(R[e.a], R[e.b]);
+    c.strokeStyle = V("--mut"); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
+    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10; c.fillStyle = V("--mut"); c.beginPath(); c.moveTo(p[3].x, p[3].y);
+    c.lineTo(p[3].x - s * Math.cos(ang - 0.45), p[3].y - s * Math.sin(ang - 0.45)); c.lineTo(p[3].x - s * Math.cos(ang + 0.45), p[3].y - s * Math.sin(ang + 0.45)); c.fill();
+    if (e.label) { const m = bez(p, 0.5); c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5; c.strokeStyle = V("--bg"); c.strokeText(e.label, m.x, m.y + 4); c.fillStyle = V("--ink"); c.fillText(e.label, m.x, m.y + 4); }
+  });
+  const tcol = (t) => V("--t-" + t);
+  ns.forEach((n) => {
+    const r = R[n.id], col = tcol(n.type); c.fillStyle = V("--card"); rr(c, r.x, r.y, r.w, r.h, 14); c.fill(); c.strokeStyle = V("--line"); c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = col; c.save(); rr(c, r.x, r.y, r.w, r.h, 14); c.clip(); c.fillRect(r.x, r.y, r.w, 5); c.restore();
+    const rx = r.x + r.w - 11; let y = r.y + 30; c.textAlign = "right";
+    c.fillStyle = V("--ink"); c.font = "800 15px Cairo, sans-serif"; c.fillText((n.emoji || TYPES[n.type].em) + " " + (n.title || "بدون اسم"), rx, y, r.w - 22);
+    y += 18; c.fillStyle = col; c.font = "600 11px Cairo, sans-serif"; c.fillText(TYPES[n.type].name, rx, y);
+    if (n.note) { c.fillStyle = V("--mut"); c.font = "400 12.5px Cairo, sans-serif"; wrap(c, n.note, r.w - 22).slice(0, 3).forEach((ln) => { y += 19; c.fillText(ln, rx, y); }); }
+    const u = safeUrl(n.url); if (u) { y += 19; c.fillStyle = V("--acc"); c.font = "400 11.5px Cairo, sans-serif"; c.textAlign = "right"; c.direction = "ltr"; c.fillText(host(u), rx, y); c.direction = "rtl"; }
+  });
+  cv.toBlob((b) => b && download("khareeta.png", b), "image/png");
+}
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function wrap(c, text, maxW) {
+  const words = text.split(/\s+/), lines = []; let cur = "";
+  words.forEach((w) => { const t = cur ? cur + " " + w : w; if (c.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; });
+  if (cur) lines.push(cur); return lines;
+}
+const menu = $("#menuBox");
+$("#menu").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest("#menuBox,#menu")) menu.hidden = true; });
+menu.addEventListener("click", (e) => {
+  const a = e.target.dataset.a; if (!a) return; menu.hidden = true;
+  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 1, nodes: S.nodes, edges: S.edges }, null, 1)], { type: "application/json" }));
+  if (a === "import") $("#file").click();
+  if (a === "png") pngExport();
+  if (a === "sample") {
+    if (S.nodes.length && !confirm("ستُضاف البيانات التجريبية إلى خريطتك الحالية. متابعة؟")) return;
+    const d = sample(), map = {}, dx = S.nodes.length ? 1100 : 0;
+    d.nodes.forEach((n) => { const nid = uid(); map[n.id] = nid; n.id = nid; n.x += dx; });
+    d.edges.forEach((ed) => { ed.a = map[ed.a]; ed.b = map[ed.b]; });
+    S.nodes.push(...d.nodes); S.edges.push(...d.edges); commit(); renderNodes(); fit();
+  }
+  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; sel = null; commit(); renderNodes(); renderPanel(); fit(); }
+});
+$("#file").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    if (f.size > 2e6) throw 0; const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.nodes)) throw 0;
+    const c = clean(d); if (!c.nodes.length) throw 0;
+    if (S.nodes.length && !confirm("سيستبدل الاستيراد خريطتك الحالية. متابعة؟")) return;
+    S.nodes = c.nodes; S.edges = c.edges; sel = null; commit(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
+  } catch (er) { toast("الملف غير صالح"); }
+};
+
+/* ---------- أزرار وكيبورد ---------- */
+$("#add").onclick = () => { const c = boardCenter(); addNode(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); };
+$("#undo").onclick = undo;
+$("#theme").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = S.theme; $("#theme").textContent = S.theme === "dark" ? "☾" : "☀"; persist(); };
+$("#zin").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 1.25); };
+$("#zout").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 0.8); };
+$("#zfit").onclick = fit;
+$("#q").addEventListener("input", (e) => { query = e.target.value; updateDim(); });
+document.addEventListener("keydown", (e) => {
+  const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !inField) { e.preventDefault(); undo(); }
+  else if ((e.key === "Delete" || e.key === "Backspace") && !inField && sel) { e.preventDefault(); delSel(); }
+  else if (e.key === "Escape") { if (!menu.hidden) menu.hidden = true; else { select(null); if (inField) document.activeElement.blur(); } }
+});
+
+/* ---------- البدء ---------- */
+(function init() {
+  const had = load();
+  if (!had) { const d = sample(); S.nodes = d.nodes; S.edges = d.edges; S.view = { x: 0, y: 0, k: 1 }; }
+  document.documentElement.dataset.theme = S.theme; $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
+  last = snap();
+  renderAll();
+  if (!had) fit(); else applyView();
+  commit(); undoStack = []; $("#undo").disabled = true;
+  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
+})();
