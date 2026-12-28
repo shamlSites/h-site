@@ -47,7 +47,7 @@ function clean(d) {
     if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
     ids.add(n.id);
     nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: TYPES[n.type] ? n.type : "idea",
-      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed });
+      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t) });
   });
   const seen = new Set(), edges = [];
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
@@ -115,9 +115,10 @@ function renderChips() {
     c.appendChild(b);
   });
 }
+const openTasks = (n) => (n.tasks || []).filter((t) => !t.d).length;
 function renderNodes() {
   const hid = hiddenSet(), wrap = $("#nodes"); wrap.innerHTML = "";
-  const count = {}; // عدد الفروع المخفية لكل جذر
+  const count = {}, hasKid = new Set(S.edges.map((e) => e.a)); // عدد الفروع المخفية لكل جذر
   if (S.nodes.some((n) => n.collapsed)) {
     const kids = {}; S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
     S.nodes.filter((n) => n.collapsed).forEach((r) => {
@@ -135,7 +136,8 @@ function renderNodes() {
       <div class="ty">${esc(TYPES[n.type].name)}</div>
       ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
       ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
-      ${count[n.id] ? `<span class="col">+${count[n.id]}</span>` : ""}
+      ${hasKid.has(n.id) ? `<button class="fold${n.collapsed ? " on" : ""}" type="button" title="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}" aria-label="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}">${n.collapsed ? "+" + (count[n.id] || "") : "−"}</button>` : ""}
+      ${openTasks(n) ? `<span class="todo" title="مهام غير مكتملة">${openTasks(n)}</span>` : ""}
       ${accName(n.account) ? `<span class="acc" title="الحساب">${esc(accName(n.account))}</span>` : ""}
       <div class="dot" title="اسحب لربطها بعقدة أخرى"></div>`;
     wrap.appendChild(el);
@@ -218,13 +220,15 @@ function renderPanel() {
       <div><label for="f-a">الحساب المستخدم</label>${accSelect(n.account, "f-a")}</div>
       <div><label for="f-u">الرابط (اختياري)</label><input id="f-u" dir="ltr" maxlength="300" value="${esc(n.url)}" placeholder="example.com"></div>
       <div><label for="f-n">ملاحظة</label><textarea id="f-n" maxlength="600" placeholder="لا تكتب كلمات مرور أو مفاتيح هنا">${esc(n.note)}</textarea></div>
+      <div><label>مهام غير مكتملة</label><div id="tk"></div></div>
       <div class="acts">${hasKids ? `<button class="btn" id="f-c">${n.collapsed ? "فتح الفروع" : "طيّ الفروع"}</button>` : ""}<button class="btn" id="f-d">نسخ</button><button class="btn danger" id="f-x">حذف</button></div>`;
     const bind = (id, key, after) => { const el = $(id); el.addEventListener("input", () => { n[key] = el.value; after && after(); commitSoon(); }); el.addEventListener("change", () => { commit(); }); };
     bind("#f-t", "title", refreshNode); bind("#f-e", "emoji", refreshNode); bind("#f-u", "url", refreshNode); bind("#f-n", "note", refreshNode);
     wireAcc("#f-a", (v) => { n.account = v; commit(); renderNodes(); });
+    drawTasks(n);
     $("#f-y").onchange = (e) => { n.type = e.target.value; refreshNode(); commit(); $("#f-e").placeholder = TYPES[n.type].em; };
     if (hasKids) $("#f-c").onclick = () => { n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); };
-    $("#f-d").onclick = () => { if (S.nodes.length >= MAXN) return toast("وصلت للحد الأقصى"); const c = { ...n, id: uid(), x: n.x + 40, y: n.y + 40, collapsed: false }; S.nodes.push(c); sel = { kind: "node", id: c.id }; commit(); renderNodes(); renderPanel(); };
+    $("#f-d").onclick = () => { if (S.nodes.length >= MAXN) return toast("وصلت للحد الأقصى"); const c = { ...n, id: uid(), x: n.x + 40, y: n.y + 40, collapsed: false, tasks: (n.tasks || []).map((t) => ({ ...t })) }; S.nodes.push(c); sel = { kind: "node", id: c.id }; commit(); renderNodes(); renderPanel(); };
     $("#f-x").onclick = delSel;
   } else {
     const e = S.edges.find((x) => x.id === sel.id), A = nodeById(e.a), B = nodeById(e.b);
@@ -274,6 +278,16 @@ function openTypes() {
     }));
   };
   draw();
+}
+function drawTasks(n) {
+  n.tasks = n.tasks || []; const box = $("#tk");
+  box.innerHTML = n.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة"><input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") +
+    `<div class="tk"><input class="tx" id="tkNew" maxlength="100" placeholder="مهمة جديدة ثم Enter"></div>`;
+  const sync = () => { commit(); renderNodes(); };
+  $$("#tk [data-i]").forEach((c) => (c.onchange = () => { n.tasks[+c.dataset.i].d = c.checked; sync(); drawTasks(n); }));
+  $$("#tk [data-t]").forEach((c) => (c.onchange = () => { const v = c.value.trim(); if (v) n.tasks[+c.dataset.t].t = v; else n.tasks.splice(+c.dataset.t, 1); sync(); drawTasks(n); }));
+  $$("#tk [data-r]").forEach((c) => (c.onclick = () => { n.tasks.splice(+c.dataset.r, 1); sync(); drawTasks(n); }));
+  $("#tkNew").onkeydown = (e) => { if (e.key !== "Enter") return; const v = e.target.value.trim(); if (!v) return; if (n.tasks.length >= 30) return toast("وصلت للحد الأقصى"); n.tasks.push({ t: v, d: false }); sync(); drawTasks(n); $("#tkNew").focus(); };
 }
 function accSelect(cur, id) {
   if (!S.accounts.length) return `<button class="btn" id="${id}-add" type="button" style="width:100%">＋ أضف حساباتك أولًا</button>`;
@@ -329,6 +343,7 @@ board.addEventListener("pointerdown", (ev) => {
   ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (ptrs.size === 2) { startPinch(); return; }
   moved = false;
+  const fb = ev.target.closest(".fold"); if (fb) { const n = nodeById(fb.closest(".node").dataset.id); ptrs.delete(ev.pointerId); n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); return; }
   const dot = ev.target.closest(".dot"), nodeEl = ev.target.closest(".node"), edgeEl = ev.target.closest("#edges g");
   if (dot && nodeEl) { const id = nodeEl.dataset.id; mode = "link"; drag = { from: id, x: ev.clientX, y: ev.clientY }; return; }
   if (nodeEl) { const n = nodeById(nodeEl.dataset.id); const w = toWorld(ev.clientX, ev.clientY); mode = "node"; drag = { n, ox: w.x - n.x, oy: w.y - n.y, sx: ev.clientX, sy: ev.clientY, el: nodeEl }; return; }
@@ -445,6 +460,8 @@ async function pngExport() {
     const r = R[n.id], col = tcol(n.type); c.fillStyle = V("--card"); rr(c, r.x, r.y, r.w, r.h, 14); c.fill(); c.strokeStyle = V("--line"); c.lineWidth = 1.5; c.stroke();
     c.fillStyle = col; c.save(); rr(c, r.x, r.y, r.w, r.h, 14); c.clip(); c.fillRect(r.x, r.y, r.w, 5); c.restore();
     const rx = r.x + r.w - 11; let y = r.y + 30; c.textAlign = "right";
+    const ot = openTasks(n);
+    if (ot) { c.fillStyle = "#ff9f43"; c.beginPath(); c.arc(r.x + r.w - 2, r.y + 2, 11, 0, 7); c.fill(); c.fillStyle = "#1b1206"; c.font = "800 12px Cairo, sans-serif"; c.textAlign = "center"; c.fillText(String(ot), r.x + r.w - 2, r.y + 6.5); c.textAlign = "right"; }
     const an = accName(n.account);
     if (an) { c.font = "600 11px Cairo, sans-serif"; const tw = Math.min(c.measureText(an).width, 90) + 14; c.fillStyle = V("--card2"); rr(c, r.x + 10, r.y + 11, tw, 20, 10); c.fill(); c.fillStyle = V("--mut"); c.textAlign = "left"; c.direction = "ltr"; c.fillText(an, r.x + 17, r.y + 25, 80); c.direction = "rtl"; c.textAlign = "right"; }
     c.fillStyle = V("--ink"); c.font = "800 15px Cairo, sans-serif"; c.fillText((n.emoji || TYPES[n.type].em) + " " + (n.title || "بدون اسم"), rx, y, r.w - 22);

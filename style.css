@@ -55,7 +55,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .node .ty{font-size:11px;color:var(--c);font-weight:600;margin-top:2px}
 .node .nt{margin-top:5px;font-size:12.5px;color:var(--mut);line-height:1.5;overflow-wrap:anywhere;max-height:4.6em;overflow:hidden}
 .node .lk{display:block;margin-top:6px;font-size:11.5px;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right;text-decoration:none}
-.node .col{position:absolute;bottom:5px;left:8px;font-size:11px;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mut)}
+.node .fold{position:absolute;bottom:6px;left:8px;min-width:26px;height:22px;cursor:pointer;font:inherit;line-height:1;font-size:11px;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mut)}
 .node .dot{position:absolute;left:50%;bottom:-13px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--card);border:2px solid var(--c);cursor:crosshair;display:grid;place-items:center;touch-action:none}
 .node .dot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
 .node.tgt{outline:3px dashed var(--acc)}
@@ -113,3 +113,14 @@ button,input,select,textarea{font:inherit;color:inherit}
 .dlg input{flex:1;min-width:0;border-radius:9px;border:1px solid var(--line);background:var(--card2);padding:8px 10px;outline:none;color:var(--ink)}
 .dlg input.em{flex:none;width:52px;text-align:center}
 .dlg input:focus{border-color:var(--acc)}
+
+.node .fold{font-size:12px;font-weight:700;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:0 8px;color:var(--mut);transition:transform .15s cubic-bezier(.2,0,0,1),background .15s,color .15s}
+.node .fold:hover{color:var(--ink);background:var(--card)}
+.node .fold:active{transform:scale(.94)}
+.node .fold.on{color:var(--acc);border-color:var(--acc)}
+.node .todo{position:absolute;top:-10px;right:-10px;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#ff9f43;color:#1b1206;font-size:12px;font-weight:800;display:grid;place-items:center;box-shadow:0 0 0 3px var(--bg);pointer-events:none}
+.panel .tk{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.panel .tk input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--acc)}
+.panel .tk .tx{flex:1;min-width:0}
+.panel .tk.done .tx{text-decoration:line-through;opacity:.55}
+@media (prefers-reduced-motion:reduce){.node .fold{transition:none}}
