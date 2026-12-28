@@ -55,7 +55,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .node .ty{font-size:11px;color:var(--c);font-weight:600;margin-top:2px}
 .node .nt{margin-top:5px;font-size:12.5px;color:var(--mut);line-height:1.5;overflow-wrap:anywhere;max-height:4.6em;overflow:hidden}
 .node .lk{display:block;margin-top:6px;font-size:11.5px;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right;text-decoration:none}
-.node .col{position:absolute;top:6px;left:6px;font-size:11px;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mut)}
+.node .col{position:absolute;bottom:5px;left:8px;font-size:11px;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mut)}
 .node .dot{position:absolute;left:50%;bottom:-13px;width:26px;height:26px;margin-left:-13px;border-radius:50%;background:var(--card);border:2px solid var(--c);cursor:crosshair;display:grid;place-items:center;touch-action:none}
 .node .dot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
 .node.tgt{outline:3px dashed var(--acc)}
@@ -98,3 +98,18 @@ button,input,select,textarea{font:inherit;color:inherit}
 .chip:not(.off){border-color:color-mix(in srgb,var(--c) 45%,var(--line))}
 .hint{font-size:14px;background:var(--card2)}
 .panel{border-radius:18px}
+
+.node .acc{position:absolute;top:8px;left:9px;max-width:84px;font-size:11px;font-weight:600;background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:1px 8px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr}
+.node.has-acc .tt{padding-inline-end:0;padding-top:20px}
+.edges text.ac{fill:var(--acc);font-size:11.5px;font-weight:600}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:50;padding:16px}
+.dlg[hidden]{display:none}
+.dlg .box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;width:min(420px,100%);max-height:85vh;overflow:auto;box-shadow:var(--shadow)}
+.dlg h3{margin:0 0 4px;font-size:17px}
+.dlg .note{color:var(--mut);font-size:12.5px;margin:2px 0 10px;line-height:1.6}
+.dlg .rows{display:grid;gap:8px;margin-bottom:10px}
+.dlg .row{display:flex;gap:8px;align-items:center;margin-bottom:0}
+.dlg .row.end{justify-content:flex-end;margin-top:12px}
+.dlg input{flex:1;min-width:0;border-radius:9px;border:1px solid var(--line);background:var(--card2);padding:8px 10px;outline:none;color:var(--ink)}
+.dlg input.em{flex:none;width:52px;text-align:center}
+.dlg input:focus{border-color:var(--acc)}

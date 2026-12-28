@@ -8,13 +8,16 @@ const TYPES = {
   image:   { name: "صور",          em: "🖼️" },
   idea:    { name: "فكرة",         em: "💡" },
 };
+const TYPE_DEF = JSON.parse(JSON.stringify(TYPES));
+function applyTypes() { Object.keys(TYPES).forEach((k) => { const o = (S.types || {})[k] || {}; TYPES[k].name = o.name || TYPE_DEF[k].name; TYPES[k].em = o.em || TYPE_DEF[k].em; }); }
 const KEY = "khareeta-v1";
 const NW = 190, SNAP = 20, MAXN = 400;
 const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-let S = { nodes: [], edges: [], view: { x: 0, y: 0, k: 1 }, theme: "dark" };
+let S = { nodes: [], edges: [], accounts: [], types: {}, view: { x: 0, y: 0, k: 1 }, theme: "dark" };
 let sel = null;               // {kind:"node"|"edge", id}
 let off = new Set();          // أنواع مخفية بالفلتر
 let query = "";
@@ -22,7 +25,7 @@ let undoStack = [], last = "";
 let storageWarned = false;
 
 /* ---------- التخزين ---------- */
-const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges });
+const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types });
 function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { if (!storageWarned) { storageWarned = true; toast("التخزين غير متاح في هذا المتصفح. صدّر نسخة احتياطية."); } }
@@ -31,25 +34,29 @@ function load() {
   try {
     const raw = localStorage.getItem(KEY); if (!raw) return false;
     const d = JSON.parse(raw); if (!d || !Array.isArray(d.nodes)) return false;
-    S = clean(d); return true;
+    S = clean(d); applyTypes(); return true;
   } catch (e) { return false; }
 }
 function clean(d) {
+  const aids = new Set(), accounts = [];
+  (d.accounts || []).slice(0, 80).forEach((a) => { if (!a || typeof a.id !== "string" || aids.has(a.id)) return; aids.add(a.id); accounts.push({ id: a.id.slice(0, 20), name: String(a.name || "").slice(0, 40) }); });
+  const types = {};
+  Object.keys(TYPES).forEach((k) => { const o = (d.types || {})[k]; if (o && typeof o === "object") types[k] = { name: String(o.name || "").slice(0, 24), em: String(o.em || "").slice(0, 4) }; });
   const ids = new Set(), nodes = [];
   (d.nodes || []).slice(0, MAXN).forEach((n) => {
     if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
     ids.add(n.id);
     nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: TYPES[n.type] ? n.type : "idea",
-      emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed });
+      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed });
   });
   const seen = new Set(), edges = [];
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
     if (!e || !ids.has(e.a) || !ids.has(e.b) || e.a === e.b) return;
     const k = e.a + ">" + e.b; if (seen.has(k)) return; seen.add(k);
-    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, label: String(e.label || "").slice(0, 40) });
+    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
-  return { nodes, edges, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
+  return { nodes, edges, accounts, types, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
 }
 function commit() {
   const now = snap();
@@ -59,7 +66,7 @@ function commit() {
 function undo() {
   if (!undoStack.length) return;
   const prev = JSON.parse(undoStack.pop() || '{"nodes":[],"edges":[]}');
-  S.nodes = prev.nodes || []; S.edges = prev.edges || []; last = snap();
+  S.nodes = prev.nodes || []; S.edges = prev.edges || []; S.accounts = prev.accounts || []; S.types = prev.types || {}; applyTypes(); renderChips(); last = snap();
   if (sel && !find(sel)) sel = null;
   persist(); renderAll(); $("#undo").disabled = !undoStack.length;
 }
@@ -77,6 +84,7 @@ function safeUrl(u) {
 const host = (u) => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return u; } };
 let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); }
 const color = (t) => `var(--t-${t})`;
+const accName = (id) => { const a = S.accounts.find((x) => x.id === id); return a ? a.name : ""; };
 
 /* ---------- الفروع المطوية ---------- */
 function hiddenSet() {
@@ -120,7 +128,7 @@ function renderNodes() {
   }
   S.nodes.forEach((n) => {
     if (hid.has(n.id)) return;
-    const el = document.createElement("div"); el.className = "node"; el.id = "n-" + n.id; el.dataset.id = n.id;
+    const el = document.createElement("div"); el.className = "node" + (accName(n.account) ? " has-acc" : ""); el.id = "n-" + n.id; el.dataset.id = n.id;
     el.style.cssText = `left:${n.x}px;top:${n.y}px;--c:${color(n.type)}`;
     const url = safeUrl(n.url);
     el.innerHTML = `<div class="tt"><span class="em">${esc(n.emoji || TYPES[n.type].em)}</span><span>${esc(n.title || "بدون اسم")}</span></div>
@@ -128,6 +136,7 @@ function renderNodes() {
       ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
       ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
       ${count[n.id] ? `<span class="col">+${count[n.id]}</span>` : ""}
+      ${accName(n.account) ? `<span class="acc" title="الحساب">${esc(accName(n.account))}</span>` : ""}
       <div class="dot" title="اسحب لربطها بعقدة أخرى"></div>`;
     wrap.appendChild(el);
   });
@@ -148,6 +157,12 @@ function anchors(A, B) {
   return [p1, c1, c2, p2];
 }
 const bez = (p, t) => { const u = 1 - t; return { x: u * u * u * p[0].x + 3 * u * u * t * p[1].x + 3 * u * t * t * p[2].x + t * t * t * p[3].x, y: u * u * u * p[0].y + 3 * u * u * t * p[1].y + 3 * u * t * t * p[2].y + t * t * t * p[3].y }; };
+function edgeText(e, m) {
+  const ac = accName(e.account);
+  if (!e.label && !ac) return "";
+  if (e.label && ac) return `<text x="${m.x}" y="${m.y - 2}">${esc(e.label)}</text><text class="ac" x="${m.x}" y="${m.y + 15}">${esc(ac)}</text>`;
+  return `<text class="${ac && !e.label ? "ac" : ""}" x="${m.x}" y="${m.y + 4}">${esc(e.label || ac)}</text>`;
+}
 function drawEdges() {
   const svg = $("#edges"); let h = "";
   S.edges.forEach((e) => {
@@ -157,7 +172,7 @@ function drawEdges() {
     const ar = `M${p[3].x},${p[3].y} L${p[3].x - s * Math.cos(ang - 0.45)},${p[3].y - s * Math.sin(ang - 0.45)} L${p[3].x - s * Math.cos(ang + 0.45)},${p[3].y - s * Math.sin(ang + 0.45)}Z`;
     const m = bez(p, 0.5);
     const ec = `var(--t-${(nodeById(e.a) || {}).type || "idea"})`;
-    h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${e.label ? `<text x="${m.x}" y="${m.y + 4}">${esc(e.label)}</text>` : ""}</g>`;
+    h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${edgeText(e, m)}</g>`;
   });
   svg.innerHTML = h;
   svg.querySelectorAll("g").forEach((g) => { const ah = g.querySelector(".ah"); if (ah) { ah.style.fill = g.classList.contains("sel") ? "var(--acc)" : g.dataset.c; ah.style.stroke = "none"; } });
@@ -172,7 +187,7 @@ function updateDim() {
   }
   S.nodes.forEach((n) => {
     const el = nel(n.id); if (!el) return;
-    const text = (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name).toLowerCase();
+    const text = (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name + " " + accName(n.account)).toLowerCase();
     const match = q && text.includes(q);
     let dim = off.has(n.type) || (q && !match) || (sel && !q && !nb.has(n.id));
     el.classList.toggle("dim", !!dim); el.classList.toggle("hit", !!match && !off.has(n.type));
@@ -180,7 +195,7 @@ function updateDim() {
   });
   document.querySelectorAll("#edges g").forEach((g) => {
     const id = g.dataset.e, e = S.edges.find((x) => x.id === id); if (!e) return;
-    const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name).toLowerCase();
+    const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name + " " + accName(n.account)).toLowerCase();
     const dimmed = off.has(na.type) || off.has(nb2.type) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && !q && !ne.has(id));
     g.classList.toggle("dim", !!dimmed);
     g.classList.toggle("sel", !!(sel && sel.kind === "edge" && sel.id === id));
@@ -200,11 +215,13 @@ function renderPanel() {
       <div><label for="f-t">الاسم</label><input id="f-t" maxlength="80" value="${esc(n.title)}"></div>
       <div class="row"><div><label for="f-e">رمز</label><input id="f-e" maxlength="4" value="${esc(n.emoji)}" placeholder="${esc(TYPES[n.type].em)}"></div>
         <div><label for="f-y">النوع</label><select id="f-y">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></div></div>
+      <div><label for="f-a">الحساب المستخدم</label>${accSelect(n.account, "f-a")}</div>
       <div><label for="f-u">الرابط (اختياري)</label><input id="f-u" dir="ltr" maxlength="300" value="${esc(n.url)}" placeholder="example.com"></div>
       <div><label for="f-n">ملاحظة</label><textarea id="f-n" maxlength="600" placeholder="لا تكتب كلمات مرور أو مفاتيح هنا">${esc(n.note)}</textarea></div>
       <div class="acts">${hasKids ? `<button class="btn" id="f-c">${n.collapsed ? "فتح الفروع" : "طيّ الفروع"}</button>` : ""}<button class="btn" id="f-d">نسخ</button><button class="btn danger" id="f-x">حذف</button></div>`;
     const bind = (id, key, after) => { const el = $(id); el.addEventListener("input", () => { n[key] = el.value; after && after(); commitSoon(); }); el.addEventListener("change", () => { commit(); }); };
     bind("#f-t", "title", refreshNode); bind("#f-e", "emoji", refreshNode); bind("#f-u", "url", refreshNode); bind("#f-n", "note", refreshNode);
+    wireAcc("#f-a", (v) => { n.account = v; commit(); renderNodes(); });
     $("#f-y").onchange = (e) => { n.type = e.target.value; refreshNode(); commit(); $("#f-e").placeholder = TYPES[n.type].em; };
     if (hasKids) $("#f-c").onclick = () => { n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); };
     $("#f-d").onclick = () => { if (S.nodes.length >= MAXN) return toast("وصلت للحد الأقصى"); const c = { ...n, id: uid(), x: n.x + 40, y: n.y + 40, collapsed: false }; S.nodes.push(c); sel = { kind: "node", id: c.id }; commit(); renderNodes(); renderPanel(); };
@@ -213,14 +230,58 @@ function renderPanel() {
     const e = S.edges.find((x) => x.id === sel.id), A = nodeById(e.a), B = nodeById(e.b);
     p.innerHTML = `<h3>رابط <button class="x" id="px" aria-label="إغلاق">×</button></h3>
       <div class="note" style="font-size:13px;color:var(--mut)">${esc(A.title || "…")} ← ${esc(B.title || "…")}</div>
+      <div><label for="f-a">الحساب المستخدم في هذا الربط</label>${accSelect(e.account, "f-a")}</div>
       <div><label for="f-l">اسم الرابط (اختياري)</label><input id="f-l" maxlength="40" value="${esc(e.label)}" placeholder="مثال: بناء، نشر، يستخدم"></div>
       <div class="acts"><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
     $("#f-l").addEventListener("input", (ev) => { e.label = ev.target.value; drawEdges(); updateDim(); commitSoon(); });
     $("#f-l").addEventListener("change", commit);
+    wireAcc("#f-a", (v) => { e.account = v; commit(); drawEdges(); updateDim(); });
     $("#f-r").onclick = () => { const t = e.a; e.a = e.b; e.b = t; commit(); renderNodes(); renderPanel(); };
     $("#f-x").onclick = delSel;
   }
   $("#px").onclick = () => select(null);
+}
+function dlg(html) { const d = $("#dlg"); $("#dbox").innerHTML = html; d.hidden = false; d.onclick = (e) => { if (e.target === d) d.hidden = true; }; return d; }
+function openAccounts() {
+  const draw = () => {
+    dlg(`<h3>إدارة الحسابات</h3><p class="note">أضف حساباتك هنا مرة واحدة، ثم اخترها لكل بطاقة أو ربط.</p>
+      <div class="rows">${S.accounts.map((a) => `<div class="row"><input data-id="${esc(a.id)}" value="${esc(a.name)}" maxlength="40" aria-label="اسم الحساب"><button class="btn" data-del="${esc(a.id)}" title="حذف">✕</button></div>`).join("") || '<p class="note">لا توجد حسابات بعد.</p>'}</div>
+      <div class="row"><input id="acNew" placeholder="حساب جديد (مثال: بريدي الشخصي)" maxlength="40"><button class="btn pri" id="acAdd">إضافة</button></div>
+      <div class="row end"><button class="btn" id="dClose">تم</button></div>`);
+    const add = () => { const v = $("#acNew").value.trim(); if (!v) return; S.accounts.push({ id: uid(), name: v }); commit(); renderNodes(); renderPanel(); draw(); $("#acNew").focus(); };
+    $("#acAdd").onclick = add; $("#acNew").onkeydown = (e) => { if (e.key === "Enter") add(); };
+    $("#dClose").onclick = () => ($("#dlg").hidden = true);
+    $$("#dbox [data-id]").forEach((i) => (i.onchange = () => { const a = S.accounts.find((x) => x.id === i.dataset.id); if (a) { a.name = i.value.trim().slice(0, 40); commit(); renderNodes(); renderPanel(); } }));
+    $$("#dbox [data-del]").forEach((b) => (b.onclick = () => {
+      const id = b.dataset.del, used = S.nodes.filter((n) => n.account === id).length + S.edges.filter((e) => e.account === id).length;
+      if (used && !confirm("هذا الحساب مستخدم في " + used + " عنصر. سيُزال منها. متابعة؟")) return;
+      S.accounts = S.accounts.filter((x) => x.id !== id); S.nodes.forEach((n) => { if (n.account === id) n.account = ""; }); S.edges.forEach((e) => { if (e.account === id) e.account = ""; });
+      commit(); renderNodes(); renderPanel(); draw();
+    }));
+  };
+  draw();
+}
+function openTypes() {
+  const draw = () => {
+    dlg(`<h3>تسمية الأنواع</h3><p class="note">غيّر اسم كل نوع ورمزه كما تريد.</p>
+      <div class="rows">${Object.keys(TYPES).map((k) => `<div class="row"><input class="em" data-k="${k}" data-f="em" value="${esc(TYPES[k].em)}" maxlength="4" aria-label="الرمز"><input data-k="${k}" data-f="name" value="${esc(TYPES[k].name)}" maxlength="24" aria-label="الاسم"></div>`).join("")}</div>
+      <div class="row end"><button class="btn" id="tReset">استعادة الافتراضي</button><button class="btn pri" id="dClose">تم</button></div>`);
+    $("#dClose").onclick = () => ($("#dlg").hidden = true);
+    $("#tReset").onclick = () => { S.types = {}; applyTypes(); commit(); renderChips(); renderNodes(); renderPanel(); draw(); };
+    $$("#dbox [data-k]").forEach((i) => (i.onchange = () => {
+      const k = i.dataset.k; S.types[k] = S.types[k] || {};
+      S.types[k][i.dataset.f] = i.value.trim(); applyTypes(); commit(); renderChips(); renderNodes(); renderPanel();
+    }));
+  };
+  draw();
+}
+function accSelect(cur, id) {
+  if (!S.accounts.length) return `<button class="btn" id="${id}-add" type="button" style="width:100%">＋ أضف حساباتك أولًا</button>`;
+  return `<select id="${id}"><option value="">بدون</option>${S.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === cur ? "selected" : ""}>${esc(a.name || "بدون اسم")}</option>`).join("")}</select>`;
+}
+function wireAcc(sel2, fn) {
+  const el = $(sel2); if (el) { el.onchange = (e) => fn(e.target.value); return; }
+  const b = $(sel2 + "-add"); if (b) b.onclick = openAccounts;
 }
 function refreshNode() {
   const n = nodeById(sel.id), el = nel(n.id); if (!el) return;
@@ -373,12 +434,19 @@ async function pngExport() {
     c.strokeStyle = tcol(nodeById(e.a).type); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
     const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10; c.fillStyle = tcol(nodeById(e.a).type); c.beginPath(); c.moveTo(p[3].x, p[3].y);
     c.lineTo(p[3].x - s * Math.cos(ang - 0.45), p[3].y - s * Math.sin(ang - 0.45)); c.lineTo(p[3].x - s * Math.cos(ang + 0.45), p[3].y - s * Math.sin(ang + 0.45)); c.fill();
-    if (e.label) { const m = bez(p, 0.5); c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5; c.strokeStyle = V("--bg"); c.strokeText(e.label, m.x, m.y + 4); c.fillStyle = V("--ink"); c.fillText(e.label, m.x, m.y + 4); }
+    const ac = accName(e.account);
+    if (e.label || ac) {
+      const m = bez(p, 0.5); c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5;
+      const lines = e.label && ac ? [[e.label, m.y - 2, "--ink"], [ac, m.y + 15, "--acc"]] : [[e.label || ac, m.y + 4, e.label ? "--ink" : "--acc"]];
+      lines.forEach(([t, y, col]) => { c.strokeStyle = V("--bg"); c.strokeText(t, m.x, y); c.fillStyle = V(col); c.fillText(t, m.x, y); });
+    }
   });
   ns.forEach((n) => {
     const r = R[n.id], col = tcol(n.type); c.fillStyle = V("--card"); rr(c, r.x, r.y, r.w, r.h, 14); c.fill(); c.strokeStyle = V("--line"); c.lineWidth = 1.5; c.stroke();
     c.fillStyle = col; c.save(); rr(c, r.x, r.y, r.w, r.h, 14); c.clip(); c.fillRect(r.x, r.y, r.w, 5); c.restore();
     const rx = r.x + r.w - 11; let y = r.y + 30; c.textAlign = "right";
+    const an = accName(n.account);
+    if (an) { c.font = "600 11px Cairo, sans-serif"; const tw = Math.min(c.measureText(an).width, 90) + 14; c.fillStyle = V("--card2"); rr(c, r.x + 10, r.y + 11, tw, 20, 10); c.fill(); c.fillStyle = V("--mut"); c.textAlign = "left"; c.direction = "ltr"; c.fillText(an, r.x + 17, r.y + 25, 80); c.direction = "rtl"; c.textAlign = "right"; }
     c.fillStyle = V("--ink"); c.font = "800 15px Cairo, sans-serif"; c.fillText((n.emoji || TYPES[n.type].em) + " " + (n.title || "بدون اسم"), rx, y, r.w - 22);
     y += 18; c.fillStyle = col; c.font = "600 11px Cairo, sans-serif"; c.fillText(TYPES[n.type].name, rx, y);
     if (n.note) { c.fillStyle = V("--mut"); c.font = "400 12.5px Cairo, sans-serif"; wrap(c, n.note, r.w - 22).slice(0, 3).forEach((ln) => { y += 19; c.fillText(ln, rx, y); }); }
@@ -397,9 +465,11 @@ $("#menu").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; }
 document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest("#menuBox,#menu")) menu.hidden = true; });
 menu.addEventListener("click", (e) => {
   const a = e.target.dataset.a; if (!a) return; menu.hidden = true;
-  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 1, nodes: S.nodes, edges: S.edges }, null, 1)], { type: "application/json" }));
+  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 2, nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types }, null, 1)], { type: "application/json" }));
   if (a === "import") $("#file").click();
   if (a === "png") pngExport();
+  if (a === "accounts") openAccounts();
+  if (a === "types") openTypes();
   if (a === "sample") {
     if (S.nodes.length && !confirm("ستُضاف البيانات التجريبية إلى خريطتك الحالية. متابعة؟")) return;
     const d = sample(), map = {}, dx = S.nodes.length ? 1100 : 0;
@@ -407,7 +477,7 @@ menu.addEventListener("click", (e) => {
     d.edges.forEach((ed) => { ed.a = map[ed.a]; ed.b = map[ed.b]; });
     S.nodes.push(...d.nodes); S.edges.push(...d.edges); commit(); renderNodes(); fit();
   }
-  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; sel = null; commit(); renderNodes(); renderPanel(); fit(); }
+  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; S.accounts = []; sel = null; commit(); renderNodes(); renderPanel(); fit(); }
 });
 $("#file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -415,7 +485,7 @@ $("#file").onchange = async (e) => {
     if (f.size > 2e6) throw 0; const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.nodes)) throw 0;
     const c = clean(d); if (!c.nodes.length) throw 0;
     if (S.nodes.length && !confirm("سيستبدل الاستيراد خريطتك الحالية. متابعة؟")) return;
-    S.nodes = c.nodes; S.edges = c.edges; sel = null; commit(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
+    S.nodes = c.nodes; S.edges = c.edges; S.accounts = c.accounts; S.types = c.types; applyTypes(); sel = null; commit(); renderChips(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
   } catch (er) { toast("الملف غير صالح"); }
 };
 
@@ -436,13 +506,13 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- البدء ---------- */
 (function init() {
-  const had = load();
+  const had = load(); applyTypes();
   if (!had) { const d = sample(); S.nodes = d.nodes; S.edges = d.edges; S.view = { x: 0, y: 0, k: 1 }; }
   document.documentElement.dataset.theme = S.theme; $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
   last = snap();
   renderAll();
   if (!had) fit(); else applyView();
   commit(); undoStack = []; $("#undo").disabled = true;
-  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit };
+  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, drawEdges };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
 })();
