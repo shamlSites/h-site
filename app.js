@@ -204,7 +204,8 @@ function updateDim() {
   });
   $("#hint").hidden = S.nodes.length > 0;
 }
-function renderAll() { renderChips(); renderNodes(); applyView(); renderPanel(); document.documentElement.dataset.theme = S.theme; }
+function setTheme() { document.documentElement.dataset.theme = S.theme; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = S.theme === "dark" ? "#14171f" : "#f4f2ec"; }
+function renderAll() { renderChips(); renderNodes(); applyView(); renderPanel(); setTheme(); }
 
 /* ---------- اللوحة الجانبية ---------- */
 function renderPanel() {
@@ -509,7 +510,7 @@ $("#file").onchange = async (e) => {
 /* ---------- أزرار وكيبورد ---------- */
 $("#add").onclick = () => { const c = boardCenter(); addNode(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); };
 $("#undo").onclick = undo;
-$("#theme").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = S.theme; $("#theme").textContent = S.theme === "dark" ? "☾" : "☀"; persist(); };
+$("#theme").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀"; persist(); };
 $("#zin").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 1.25); };
 $("#zout").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 0.8); };
 $("#zfit").onclick = fit;
@@ -525,7 +526,7 @@ document.addEventListener("keydown", (e) => {
 (function init() {
   const had = load(); applyTypes();
   if (!had) { const d = sample(); S.nodes = d.nodes; S.edges = d.edges; S.view = { x: 0, y: 0, k: 1 }; }
-  document.documentElement.dataset.theme = S.theme; $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
+  setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
   last = snap();
   renderAll();
   if (!had) fit(); else applyView();
