@@ -156,11 +156,11 @@ function drawEdges() {
     const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10;
     const ar = `M${p[3].x},${p[3].y} L${p[3].x - s * Math.cos(ang - 0.45)},${p[3].y - s * Math.sin(ang - 0.45)} L${p[3].x - s * Math.cos(ang + 0.45)},${p[3].y - s * Math.sin(ang + 0.45)}Z`;
     const m = bez(p, 0.5);
-    h += `<g data-e="${e.id}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" d="${d}"/><path d="${ar}" fill="currentColor" style="color:inherit" class="vis ah"/><path class="hit" d="${d}"/>${e.label ? `<text x="${m.x}" y="${m.y + 4}">${esc(e.label)}</text>` : ""}</g>`;
+    const ec = `var(--t-${(nodeById(e.a) || {}).type || "idea"})`;
+    h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${e.label ? `<text x="${m.x}" y="${m.y + 4}">${esc(e.label)}</text>` : ""}</g>`;
   });
   svg.innerHTML = h;
-  svg.querySelectorAll(".ah").forEach((p) => { p.style.fill = "var(--mut)"; p.style.stroke = "none"; });
-  svg.querySelectorAll("g.sel .ah").forEach((p) => (p.style.fill = "var(--acc)"));
+  svg.querySelectorAll("g").forEach((g) => { const ah = g.querySelector(".ah"); if (ah) { ah.style.fill = g.classList.contains("sel") ? "var(--acc)" : g.dataset.c; ah.style.stroke = "none"; } });
   svg.querySelectorAll("path.hit").forEach((p) => (p.style.pointerEvents = "stroke"));
 }
 function updateDim() {
@@ -362,7 +362,7 @@ async function pngExport() {
   ns.forEach((n) => { const r = rect(n.id); R[n.id] = r; x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y); x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h + 14); });
   const pad = 60, W = x2 - x1 + pad * 2, H = y2 - y1 + pad * 2, sc = Math.min(2, 8000 / Math.max(W, H)), cv = document.createElement("canvas");
   cv.width = Math.round(W * sc); cv.height = Math.round(H * sc); const c = cv.getContext("2d"); c.scale(sc, sc); c.translate(pad - x1, pad - y1);
-  const cs = getComputedStyle(document.documentElement), V = (n) => cs.getPropertyValue(n).trim();
+  const cs = getComputedStyle(document.documentElement), V = (n) => cs.getPropertyValue(n).trim(), tcol = (t) => V("--t-" + t);
   c.fillStyle = V("--bg"); c.fillRect(x1 - pad, y1 - pad, W, H);
   c.strokeStyle = V("--grid2"); c.lineWidth = 1; c.beginPath();
   for (let gx = Math.floor((x1 - pad) / 100) * 100; gx < x2 + pad; gx += 100) { c.moveTo(gx, y1 - pad); c.lineTo(gx, y2 + pad); }
@@ -370,12 +370,11 @@ async function pngExport() {
   c.direction = "rtl"; c.textBaseline = "alphabetic";
   S.edges.forEach((e) => {
     if (!R[e.a] || !R[e.b]) return; const p = anchors(R[e.a], R[e.b]);
-    c.strokeStyle = V("--mut"); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
-    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10; c.fillStyle = V("--mut"); c.beginPath(); c.moveTo(p[3].x, p[3].y);
+    c.strokeStyle = tcol(nodeById(e.a).type); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
+    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10; c.fillStyle = tcol(nodeById(e.a).type); c.beginPath(); c.moveTo(p[3].x, p[3].y);
     c.lineTo(p[3].x - s * Math.cos(ang - 0.45), p[3].y - s * Math.sin(ang - 0.45)); c.lineTo(p[3].x - s * Math.cos(ang + 0.45), p[3].y - s * Math.sin(ang + 0.45)); c.fill();
     if (e.label) { const m = bez(p, 0.5); c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5; c.strokeStyle = V("--bg"); c.strokeText(e.label, m.x, m.y + 4); c.fillStyle = V("--ink"); c.fillText(e.label, m.x, m.y + 4); }
   });
-  const tcol = (t) => V("--t-" + t);
   ns.forEach((n) => {
     const r = R[n.id], col = tcol(n.type); c.fillStyle = V("--card"); rr(c, r.x, r.y, r.w, r.h, 14); c.fill(); c.strokeStyle = V("--line"); c.lineWidth = 1.5; c.stroke();
     c.fillStyle = col; c.save(); rr(c, r.x, r.y, r.w, r.h, 14); c.clip(); c.fillRect(r.x, r.y, r.w, 5); c.restore();
