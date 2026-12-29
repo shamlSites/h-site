@@ -79,7 +79,7 @@ function renderItems() {
   const add = (tag, attrs, parent) => { const e = document.createElementNS(SVGNS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); (parent || sh).appendChild(e); return e; };
   S.items.forEach((i) => {
     if (i.k === "note") {
-      const d = document.createElement("div"); d.className = "note it" + (i.min ? " min" : "") + (sel && sel.id === i.id ? " sel" : ""); d.dataset.i = i.id;
+      const d = document.createElement("div"); d.className = "stk it" + (i.min ? " min" : "") + (sel && sel.id === i.id ? " sel" : ""); d.dataset.i = i.id;
       d.style.cssText = `left:${i.x}px;top:${i.y}px;width:${i.min ? 36 : i.w}px;height:${i.min ? 36 : i.h}px;transform:rotate(${i.r}deg);--nc:${i.c}`;
       d.innerHTML = i.min ? "🗒" : `<div class="ntx">${esc(i.text || "")}</div>`; nt.appendChild(d); return;
     }
@@ -157,7 +157,7 @@ function onDown(ev) {
   if (penMode) { try { board.setPointerCapture(ev.pointerId); } catch (e) {} ig = { t: "pen", id: ev.pointerId, pts: [[w.x, w.y]], el: null }; return true; }
   const h = ev.target.closest(".hd");
   if (h && sel && sel.kind === "item") { const i = itemById(sel.id); if (!i) return false; try { board.setPointerCapture(ev.pointerId); } catch (e) {} ig = { t: h.dataset.h, id: ev.pointerId, i, o: JSON.parse(JSON.stringify(i)) }; return true; }
-  const el = ev.target.closest(".note.it, #shapes g.it"), i = el && itemById(el.dataset.i);
+  const el = ev.target.closest(".stk.it, #shapes g.it"), i = el && itemById(el.dataset.i);
   if (!i) return false;
   try { board.setPointerCapture(ev.pointerId); } catch (e) {}
   if (!(sel && sel.kind === "item" && sel.id === i.id)) select({ kind: "item", id: i.id });

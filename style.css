@@ -188,10 +188,10 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .shapes .hit{cursor:grab}.shapes .vis{pointer-events:none}
 #notes,#hd{position:absolute;left:0;top:0;width:0;height:0}
 .items-off #shapes,.items-off #notes,.items-off #hd{display:none}
-.note{position:absolute;box-sizing:border-box;background-color:var(--nc);background-image:repeating-linear-gradient(to bottom,transparent 0 25px,rgba(0,0,0,.42) 25px 26px);color:#222;padding:0 10px;font-size:15px;font-weight:600;line-height:26px;cursor:grab;overflow:hidden;box-shadow:0 8px 18px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.35) inset;border-radius:2px;transform-origin:50% 50%;white-space:pre-wrap;word-break:break-word}
-.note .ntx{padding-top:0;height:100%;overflow:hidden}
-.note.min{display:grid;place-items:center;font-size:18px;padding:0;background-image:none;cursor:pointer}
-.note.sel{outline:2px solid var(--acc);outline-offset:3px}
+.stk{position:absolute;box-sizing:border-box;background-color:var(--nc);background-image:repeating-linear-gradient(to bottom,transparent 0 25px,rgba(0,0,0,.42) 25px 26px);color:#222;padding:0 10px;font-size:15px;font-weight:600;line-height:26px;cursor:grab;overflow:hidden;box-shadow:0 8px 18px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.35) inset;border-radius:2px;transform-origin:50% 50%;white-space:pre-wrap;word-break:break-word}
+.stk .ntx{padding-top:0;height:100%;overflow:hidden}
+.stk.min{display:grid;place-items:center;font-size:18px;padding:0;background-image:none;cursor:pointer}
+.stk.sel{outline:2px solid var(--acc);outline-offset:3px}
 .selbox{position:absolute;border:1px dashed var(--acc);pointer-events:none;transform-origin:50% 50%}
 .hd{position:absolute;width:calc(22px*var(--ik,1));height:calc(22px*var(--ik,1));border-radius:50%;background:var(--acc);border:calc(3px*var(--ik,1)) solid var(--bg);pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);cursor:pointer}
 .hd.rs{right:calc(-0px);bottom:0;left:auto;top:auto;transform:translate(50%,50%);border-radius:5px}
