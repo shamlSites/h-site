@@ -471,9 +471,27 @@ board.addEventListener("pointermove", (ev) => {
   if (mode === "pan") { S.view.x = drag.vx + dx; S.view.y = drag.vy + dy; applyView(); }
   else if (mode === "node" && moved) {
     const w = toWorld(ev.clientX, ev.clientY); drag.n.x = w.x - drag.ox; drag.n.y = w.y - drag.oy;
+    alignGuides(drag);
     drag.el.style.left = drag.n.x + "px"; drag.el.style.top = drag.n.y + "px"; drag.el.classList.add("drag"); drawEdges();
   } else if (mode === "link") { drawTmp(ev.clientX, ev.clientY); markTarget(ev.clientX, ev.clientY); }
 });
+/* خطوط المحاذاة: التصاق بحواف ومراكز العقد القريبة أثناء السحب */
+function alignGuides(d) {
+  const n = d.n, TH = 8 / S.view.k, hid = hiddenSet(), me = rect(n.id); if (!me) return;
+  const others = S.nodes.filter((o) => o.id !== n.id && !hid.has(o.id)).map((o) => rect(o.id)).filter(Boolean);
+  let bx = null, by = null;
+  others.forEach((o) => {
+    [[n.x, o.x], [n.x + NW / 2, o.x + o.w / 2], [n.x + NW, o.x + o.w], [n.x, o.x + o.w], [n.x + NW, o.x]].forEach(([a, b]) => { const dx = b - a; if (Math.abs(dx) < TH && (!bx || Math.abs(dx) < Math.abs(bx.d))) bx = { d: dx, at: b }; });
+    [[n.y, o.y], [n.y + me.h / 2, o.y + o.h / 2], [n.y + me.h, o.y + o.h], [n.y, o.y + o.h], [n.y + me.h, o.y]].forEach(([a, b]) => { const dy = b - a; if (Math.abs(dy) < TH && (!by || Math.abs(dy) < Math.abs(by.d))) by = { d: dy, at: b }; });
+  });
+  if (bx) n.x += bx.d; if (by) n.y += by.d;
+  d.gx = !!bx; d.gy = !!by;
+  clearGuides();
+  const wr = $("#world"), add = (css) => { const g = document.createElement("div"); g.className = "guide"; g.style.cssText = css; wr.appendChild(g); };
+  if (bx) add(`left:${bx.at}px;top:${Math.min(n.y, ...others.map((o) => o.y)) - 20}px;width:0;height:${Math.max(n.y + me.h, ...others.map((o) => o.y + o.h)) - Math.min(n.y, ...others.map((o) => o.y)) + 40}px;border-left:1px dashed var(--acc)`);
+  if (by) add(`top:${by.at}px;left:${Math.min(n.x, ...others.map((o) => o.x)) - 20}px;height:0;width:${Math.max(n.x + NW, ...others.map((o) => o.x + o.w)) - Math.min(n.x, ...others.map((o) => o.x)) + 40}px;border-top:1px dashed var(--acc)`);
+}
+function clearGuides() { document.querySelectorAll("#world .guide").forEach((g) => g.remove()); }
 function end(ev) {
   const had = ptrs.delete(ev.pointerId);
   if (pinch) { if (ptrs.size < 2) { pinch = null; mode = null; commitView(); } return; }
@@ -481,7 +499,7 @@ function end(ev) {
   if (!mode) return;
   if (mode === "pan") { if (!moved) select(null); commitView(); }
   else if (mode === "node") {
-    if (moved) { drag.n.x = snapv(drag.n.x); drag.n.y = snapv(drag.n.y); drag.el.style.left = drag.n.x + "px"; drag.el.style.top = drag.n.y + "px"; drag.el.classList.remove("drag"); commit(); drawEdges(); }
+    if (moved) { clearGuides(); if (!drag.gx) drag.n.x = snapv(drag.n.x); if (!drag.gy) drag.n.y = snapv(drag.n.y); drag.el.style.left = drag.n.x + "px"; drag.el.style.top = drag.n.y + "px"; drag.el.classList.remove("drag"); commit(); drawEdges(); }
     else select({ kind: "node", id: drag.n.id });
   } else if (mode === "edge") { select({ kind: "edge", id: drag.id }); }
   else if (mode === "link") {
@@ -624,6 +642,6 @@ document.addEventListener("keydown", (e) => {
   last = snap();
   renderAll(); sideBadge(); applyView(); startAuth();
   undoStack = [];
-  window.__k = { onValue, S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
+  window.__k = { alignGuides, onValue, S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
 })();
