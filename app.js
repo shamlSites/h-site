@@ -44,7 +44,7 @@ function clean(d) {
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
     if (!e || !ids.has(e.a) || !ids.has(e.b) || e.a === e.b) return;
     const k = e.a + ">" + e.b; if (seen.has(k)) return; seen.add(k);
-    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
+    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
   return { nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
@@ -75,12 +75,13 @@ function safeUrl(u) {
 const host = (u) => { try { return new URL(u).host.replace(/^www\./, ""); } catch (e) { return u; } };
 let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => (t.hidden = true), 2600); }
 const color = (t) => `var(--t-${t})`;
+const par = (e) => e.p || e.a, chi = (e) => (par(e) === e.a ? e.b : e.a);
 const accName = (id) => { const a = S.accounts.find((x) => x.id === id); return a ? a.name : ""; };
 
 /* ---------- الفروع المطوية ---------- */
 function hiddenSet() {
   const hid = new Set(), kids = {};
-  S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
+  S.edges.forEach((e) => (kids[par(e)] = kids[par(e)] || []).push(chi(e)));
   S.nodes.filter((n) => n.collapsed).forEach((r) => {
     const q = [...(kids[r.id] || [])], vis = new Set([r.id]);
     while (q.length) { const c = q.pop(); if (vis.has(c)) continue; vis.add(c); hid.add(c); (kids[c] || []).forEach((x) => q.push(x)); }
@@ -108,9 +109,9 @@ function renderChips() {
 const openTasks = (n) => (n.tasks || []).filter((t) => !t.d).length;
 function renderNodes() {
   const hid = hiddenSet(), wrap = $("#nodes"); wrap.innerHTML = "";
-  const ht = {}, count = {}, hasKid = new Set(S.edges.map((e) => e.a)); // عدد الفروع المخفية لكل جذر
+  const ht = {}, count = {}, hasKid = new Set(S.edges.map(par)); // عدد الفروع المخفية لكل جذر
   if (S.nodes.some((n) => n.collapsed)) {
-    const kids = {}; S.edges.forEach((e) => (kids[e.a] = kids[e.a] || []).push(e.b));
+    const kids = {}; S.edges.forEach((e) => (kids[par(e)] = kids[par(e)] || []).push(chi(e)));
     S.nodes.filter((n) => n.collapsed).forEach((r) => {
       const q = [...(kids[r.id] || [])], vis = new Set([r.id]); let c = 0;
       while (q.length) { const x = q.pop(); if (vis.has(x)) continue; vis.add(x); c++; (kids[x] || []).forEach((y) => q.push(y)); }
@@ -203,7 +204,7 @@ function renderPanel() {
   if (!sel || !find(sel)) { p.hidden = true; p.innerHTML = ""; return; }
   p.hidden = false;
   if (sel.kind === "node") {
-    const n = nodeById(sel.id), hasKids = S.edges.some((e) => e.a === n.id);
+    const n = nodeById(sel.id), hasKids = S.edges.some((e) => par(e) === n.id);
     p.innerHTML = `<h3>عقدة <button class="x" id="px" aria-label="إغلاق">×</button></h3>
       <div><label for="f-t">الاسم</label><input id="f-t" maxlength="80" value="${esc(n.title)}"></div>
       <div class="row"><div><label for="f-e">رمز</label><input id="f-e" maxlength="4" value="${esc(n.emoji)}" placeholder="${esc(TYPES[n.type].em)}"></div>
@@ -403,7 +404,7 @@ function addNode(x, y, type) {
 function addEdge(a, b) {
   if (a === b) return null;
   let e = S.edges.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a)); if (e) { toast("الرابط موجود مسبقًا"); return e; }
-  e = { id: uid(), a, b, label: "" }; S.edges.push(e); commit(); return e;
+  e = { id: uid(), a, b, p: a, label: "" }; S.edges.push(e); commit(); return e;
 }
 
 /* ---------- التفاعل ---------- */
