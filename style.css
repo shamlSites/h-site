@@ -177,3 +177,8 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .node .todo.in.p1{color:#ff5d6c;border:2px solid #ff5d6c}.node .todo.in.p2{color:#f2c14e;border:2px solid #f2c14e}.node .todo.in.p3{color:#5ec27a;border:2px solid #5ec27a}
 .side[data-p="1"]::after{background:#ff5d6c!important;color:#fff!important}.side[data-p="2"]::after{background:#f2c14e!important}.side[data-p="3"]::after{background:#5ec27a!important}
 .guide{position:absolute;pointer-events:none;z-index:4;opacity:.8}
+.tys{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.xt{display:flex;flex-wrap:wrap;gap:6px}
+.xc{border:1px solid var(--line);background:var(--card2);color:var(--mut);border-radius:99px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+.xc.on{border-color:var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);font-weight:700}
+.node .tys{margin-top:7px}.node .tys .ty{margin-top:0}

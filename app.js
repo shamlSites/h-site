@@ -44,7 +44,7 @@ function clean(d) {
     if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
     ids.add(n.id);
     nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: tOk(n.type) ? n.type : "idea",
-      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t) });
+      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tags: [...new Set((Array.isArray(n.tags) ? n.tags : []).filter((k) => typeof k === "string" && tOk(k) && k !== (tOk(n.type) ? n.type : "idea")))].slice(0, 6), tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t) });
   });
   const seen = new Set(), edges = [];
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
@@ -113,6 +113,9 @@ function renderChips() {
   });
 }
 const PCOL = { 1: "#ff5d6c", 2: "#f2c14e", 3: "#5ec27a" }, PNAME = { 1: "مهمة", 2: "يمكن تأجيلها", 3: "كماليات" };
+const tagsOf = (n) => [n.type, ...(n.tags || [])].filter((k) => TYPES[k]);
+const allOff = (n) => tagsOf(n).every((k) => off.has(k));
+const tysHtml = (n) => tagsOf(n).map((k) => `<span class="ty" style="--c:${color(k)}">${esc(TYPES[k].name)}</span>`).join("");
 const openTasks = (n) => (n.tasks || []).filter((t) => !t.d).length;
 const minP = (a) => a.filter((t) => !t.d).reduce((m, t) => Math.min(m, t.p || 1), 9);
 const taskDot = (attr, p) => `<button type="button" class="pr p${p || 1}" ${attr} title="${PNAME[p || 1]} (اضغط للتغيير)" aria-label="الأولوية: ${PNAME[p || 1]}"></button>`;
@@ -133,7 +136,7 @@ function renderNodes() {
     el.style.cssText = `left:${n.x}px;top:${n.y}px;--c:${color(n.type)}`;
     const url = safeUrl(n.url);
     el.innerHTML = `<div class="tt"><span class="em">${esc(n.emoji || TYPES[n.type].em)}</span><span>${esc(n.title || "بدون اسم")}</span></div>
-      <div class="ty">${esc(TYPES[n.type].name)}</div>
+      <div class="tys">${tysHtml(n)}</div>
       ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
       ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
       ${hasKid.has(n.id) ? `<button class="fold${n.collapsed ? " on" : ""}" type="button" title="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}" aria-label="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}">${n.collapsed ? "+" + (count[n.id] || "") : "−"}</button>` : ""}
@@ -193,16 +196,16 @@ function updateDim() {
   }
   S.nodes.forEach((n) => {
     const el = nel(n.id); if (!el) return;
-    const text = (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name + " " + accName(n.account)).toLowerCase();
+    const text = (n.title + " " + n.note + " " + n.url + " " + tagsOf(n).map((k) => TYPES[k].name).join(" ") + " " + accName(n.account)).toLowerCase();
     const match = q && text.includes(q);
-    let dim = off.has(n.type) || (q && !match) || (sel && !q && !nb.has(n.id));
-    el.classList.toggle("dim", !!dim); el.classList.toggle("hit", !!match && !off.has(n.type));
+    let dim = allOff(n) || (q && !match) || (sel && !q && !nb.has(n.id));
+    el.classList.toggle("dim", !!dim); el.classList.toggle("hit", !!match && !allOff(n));
     el.classList.toggle("sel", !!(sel && sel.kind === "node" && sel.id === n.id));
   });
   document.querySelectorAll("#edges g").forEach((g) => {
     const id = g.dataset.e, e = S.edges.find((x) => x.id === id); if (!e) return;
-    const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + TYPES[n.type].name + " " + accName(n.account)).toLowerCase();
-    const dimmed = off.has(na.type) || off.has(nb2.type) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && !q && !ne.has(id));
+    const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + tagsOf(n).map((k) => TYPES[k].name).join(" ") + " " + accName(n.account)).toLowerCase();
+    const dimmed = allOff(na) || allOff(nb2) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && !q && !ne.has(id));
     g.classList.toggle("dim", !!dimmed);
     g.classList.toggle("sel", !!(sel && sel.kind === "edge" && sel.id === id));
   });
@@ -222,6 +225,7 @@ function renderPanel() {
       <div><label for="f-t">الاسم</label><input id="f-t" maxlength="80" value="${esc(n.title)}"></div>
       <div class="row"><div><label for="f-e">رمز</label><input id="f-e" maxlength="4" value="${esc(n.emoji)}" placeholder="${esc(TYPES[n.type].em)}"></div>
         <div><label for="f-y">النوع</label><select id="f-y">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === n.type ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></div></div>
+      <div><label>تصنيفات إضافية</label><div class="xt" id="f-xt"></div></div>
       <div><label for="f-a">الحساب المستخدم</label>${accSelect(n.account, "f-a")}</div>
       <div><label for="f-u">الرابط (اختياري)</label><input id="f-u" dir="ltr" maxlength="300" value="${esc(n.url)}" placeholder="example.com"></div>
       <div><label for="f-n">ملاحظة</label><textarea id="f-n" maxlength="600" placeholder="لا تكتب كلمات مرور أو مفاتيح هنا">${esc(n.note)}</textarea></div>
@@ -231,7 +235,9 @@ function renderPanel() {
     bind("#f-t", "title", refreshNode); bind("#f-e", "emoji", refreshNode); bind("#f-u", "url", refreshNode); bind("#f-n", "note", refreshNode);
     wireAcc("#f-a", (v) => { n.account = v; commit(); renderNodes(); });
     drawTasks(n);
-    $("#f-y").onchange = (e) => { n.type = e.target.value; refreshNode(); commit(); $("#f-e").placeholder = TYPES[n.type].em; };
+    const drawXt = () => { $("#f-xt").innerHTML = Object.keys(TYPES).filter((k) => k !== n.type).map((k) => `<button type="button" class="xc${(n.tags || []).includes(k) ? " on" : ""}" data-k="${k}" style="--c:${color(k)}">${esc(TYPES[k].name)}</button>`).join(""); $$("#f-xt .xc").forEach((b) => (b.onclick = () => { n.tags = n.tags || []; const k = b.dataset.k, i = n.tags.indexOf(k); if (i >= 0) n.tags.splice(i, 1); else n.tags.push(k); commit(); renderNodes(); drawXt(); })); };
+    drawXt();
+    $("#f-y").onchange = (e) => { n.type = e.target.value; n.tags = (n.tags || []).filter((k) => k !== n.type); drawXt(); refreshNode(); commit(); $("#f-e").placeholder = TYPES[n.type].em; };
     if (hasKids) $("#f-c").onclick = () => { n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); };
     $("#f-d").onclick = () => { if (S.nodes.length >= MAXN) return toast("وصلت للحد الأقصى"); const c = { ...n, id: uid(), x: n.x + 40, y: n.y + 40, collapsed: false, tasks: (n.tasks || []).map((t) => ({ ...t })) }; S.nodes.push(c); sel = { kind: "node", id: c.id }; commit(); renderNodes(); renderPanel(); };
     $("#f-x").onclick = delSel;
@@ -300,7 +306,7 @@ function openTypes() {
     $$("#dbox [data-del]").forEach((b) => (b.onclick = () => {
       const k = b.dataset.del, used = S.nodes.filter((n) => n.type === k).length;
       if (used && !confirm("هذا التصنيف مستخدم في " + used + " عقدة وستتحول إلى «فكرة». متابعة؟")) return;
-      S.nodes.forEach((n) => { if (n.type === k) n.type = "idea"; }); delete S.types[k]; off.delete(k); after(); draw();
+      S.nodes.forEach((n) => { if (n.type === k) n.type = "idea"; n.tags = (n.tags || []).filter((x) => x !== k); }); delete S.types[k]; off.delete(k); after(); draw();
     }));
   };
   draw();
@@ -415,8 +421,8 @@ function refreshNode() {
   el.style.setProperty("--c", color(n.type));
   el.querySelector(".em").textContent = n.emoji || TYPES[n.type].em;
   el.querySelector(".tt span:last-child").textContent = n.title || "بدون اسم";
-  el.querySelector(".ty").textContent = TYPES[n.type].name;
-  let nt = el.querySelector(".nt"); if (n.note) { if (!nt) { nt = document.createElement("div"); nt.className = "nt"; el.querySelector(".ty").after(nt); } nt.textContent = n.note; } else if (nt) nt.remove();
+  el.querySelector(".tys").innerHTML = tysHtml(n);
+  let nt = el.querySelector(".nt"); if (n.note) { if (!nt) { nt = document.createElement("div"); nt.className = "nt"; el.querySelector(".tys").after(nt); } nt.textContent = n.note; } else if (nt) nt.remove();
   let lk = el.querySelector(".lk"); if (url) { if (!lk) { lk = document.createElement("a"); lk.className = "lk"; lk.target = "_blank"; lk.rel = "noopener noreferrer"; el.querySelector(".dot").before(lk); } lk.href = url; lk.textContent = host(url); } else if (lk) lk.remove();
   drawEdges(); updateDim();
 }
@@ -588,7 +594,7 @@ async function pngExport() {
     const an = accName(n.account);
     if (an) { c.font = "600 11px Cairo, sans-serif"; const tw = Math.min(c.measureText(an).width, 90) + 14; c.fillStyle = V("--card2"); rr(c, r.x + 10, r.y + 11, tw, 20, 10); c.fill(); c.fillStyle = V("--mut"); c.textAlign = "left"; c.direction = "ltr"; c.fillText(an, r.x + 17, r.y + 25, 80); c.direction = "rtl"; c.textAlign = "right"; }
     c.fillStyle = V("--ink"); c.font = "800 15px Cairo, sans-serif"; c.fillText((n.emoji || TYPES[n.type].em) + " " + (n.title || "بدون اسم"), rx, y, r.w - 22);
-    y += 18; c.fillStyle = col; c.font = "600 11px Cairo, sans-serif"; c.fillText(TYPES[n.type].name, rx, y);
+    y += 18; c.font = "600 11px Cairo, sans-serif"; let tx = rx; tagsOf(n).forEach((k) => { c.fillStyle = tcol(k); c.fillText(TYPES[k].name, tx, y); tx -= c.measureText(TYPES[k].name).width + 10; });
     if (n.note) { c.fillStyle = V("--mut"); c.font = "400 12.5px Cairo, sans-serif"; wrap(c, n.note, r.w - 22).slice(0, 3).forEach((ln) => { y += 19; c.fillText(ln, rx, y); }); }
     const u = safeUrl(n.url); if (u) { y += 19; c.fillStyle = V("--acc"); c.font = "400 11.5px Cairo, sans-serif"; c.textAlign = "right"; c.direction = "ltr"; c.fillText(host(u), rx, y); c.direction = "rtl"; }
   });
