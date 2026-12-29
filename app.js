@@ -341,8 +341,8 @@ async function pull(force) {
   try {
     const { data } = await api("GET");
     if (data && Array.isArray(data.nodes) && (force || (+data.t || 0) > (S.t || 0))) {
-      const v = S.view, th = S.theme; S = clean(data); S.view = v; S.theme = th; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
-      persist(); sel = null; renderAll(); sideBadge(); syState = "تم التحديث من السيرفر";
+      const v = S.view, th = S.theme, wasEmpty = !S.nodes.length; S = clean(data); S.view = v; S.theme = th; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
+      persist(); sel = null; renderAll(); sideBadge(); if (wasEmpty || force) fit(); syState = "تم التحديث من السيرفر";
     } else { if (!data || (+data.t || 0) < (S.t || 0)) await push(); syState = "تمت المزامنة"; }
   } catch (e) { syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّرت المزامنة"; }
   syUi();
