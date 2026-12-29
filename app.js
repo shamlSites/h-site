@@ -450,12 +450,11 @@ function addEdge(a, b) {
 const board = $("#board"), ptrs = new Map();
 let mode = null, drag = null, pinch = null, moved = false;
 board.addEventListener("pointerdown", (ev) => {
-  if (ev.target.closest(".zoom,.hint,a.lk,.side")) return;
+  if (ev.target.closest(".zoom,.hint,a.lk,.side,.fold")) return;
   board.setPointerCapture && board.setPointerCapture(ev.pointerId);
   ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (ptrs.size === 2) { startPinch(); return; }
   moved = false;
-  const fb = ev.target.closest(".fold"); if (fb) { const n = nodeById(fb.closest(".node").dataset.id); ptrs.delete(ev.pointerId); n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel(); return; }
   const dot = ev.target.closest(".dot"), nodeEl = ev.target.closest(".node"), edgeEl = ev.target.closest("#edges g");
   if (dot && nodeEl) { const id = nodeEl.dataset.id; mode = "link"; drag = { from: id, x: ev.clientX, y: ev.clientY }; return; }
   if (nodeEl) { const n = nodeById(nodeEl.dataset.id); const w = toWorld(ev.clientX, ev.clientY); mode = "node"; drag = { n, ox: w.x - n.x, oy: w.y - n.y, sx: ev.clientX, sy: ev.clientY, el: nodeEl }; return; }
@@ -511,6 +510,11 @@ function end(ev) {
   }
   mode = null; drag = null;
 }
+$("#nodes").addEventListener("click", (ev) => {
+  const fb = ev.target.closest(".fold"); if (!fb) return;
+  const n = nodeById(fb.closest(".node").dataset.id); if (!n) return;
+  n.collapsed = !n.collapsed; commit(); renderNodes(); renderPanel();
+});
 board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
 function commitView() { persist(); }
 function drawTmp(px, py) {
