@@ -162,3 +162,9 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .dlg .tk input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--acc)}
 .dlg .tk.done .tx{text-decoration:line-through;opacity:.55}
 .dlg .tk .x{background:none;border:0;font-size:20px;cursor:pointer;color:var(--mut)}
+
+.login{position:fixed;inset:0;z-index:100;background:var(--bg);display:grid;place-items:center;padding:20px}
+.login[hidden]{display:none}
+.login .box{text-align:center;display:grid;gap:14px;justify-items:center}
+.login .big{width:56px;height:56px;border-radius:16px;font-size:30px}
+.login p{margin:0;color:var(--mut);min-height:1.5em}

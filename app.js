@@ -26,17 +26,8 @@ let storageWarned = false;
 
 /* ---------- التخزين ---------- */
 const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks });
-function persist() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); }
-  catch (e) { if (!storageWarned) { storageWarned = true; toast("التخزين غير متاح في هذا المتصفح. صدّر نسخة احتياطية."); } }
-}
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY); if (!raw) return false;
-    const d = JSON.parse(raw); if (!d || !Array.isArray(d.nodes)) return false;
-    S = clean(d); applyTypes(); return true;
-  } catch (e) { return false; }
-}
+function persist() {} // لا شيء يُحفظ في المتصفح؛ الحفظ على الحساب فقط
+const legacy = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); return d && Array.isArray(d.nodes) && d.nodes.length ? d : null; } catch (e) { return null; } };
 function clean(d) {
   const aids = new Set(), accounts = [];
   (d.accounts || []).slice(0, 80).forEach((a) => { if (!a || typeof a.id !== "string" || aids.has(a.id)) return; aids.add(a.id); accounts.push({ id: a.id.slice(0, 20), name: String(a.name || "").slice(0, 40) }); });
@@ -311,70 +302,65 @@ function openSide() {
   draw();
 }
 
-/* ---------- المزامنة بين الأجهزة ---------- */
-const SYNCK = "khareeta-sync";
-let SY = (() => { try { return JSON.parse(localStorage.getItem(SYNCK)) || {}; } catch (e) { return {}; } })(), syT, syState = SY.id ? "جاهز" : "";
-const saveSY = () => { try { localStorage.setItem(SYNCK, JSON.stringify(SY)); } catch (e) {} };
+/* ---------- الحساب والمزامنة (Firebase) ---------- */
+const FB = { apiKey: "AIzaSyAi8Plts4jb8eY0WF0paob5Dt9DnSD3cQw", authDomain: "h-sync-c7b55.firebaseapp.com", databaseURL: "https://h-sync-c7b55-default-rtdb.europe-west1.firebasedatabase.app", projectId: "h-sync-c7b55", appId: "1:695525534615:web:4be083ad1561fceb8132d2" };
+let user = null, ref = null, ready = false, syT, syState = "";
 const touch = () => { S.t = Date.now(); syncSoon(); };
-function syncSoon() { if (!SY.id) return; clearTimeout(syT); syT = setTimeout(push, 1500); }
-async function keyOf(pass) {
-  const te = new TextEncoder(), base = await crypto.subtle.importKey("raw", te.encode(pass), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: te.encode("h-khareeta-v1"), iterations: 150000, hash: "SHA-256" }, base, 256);
-  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+function syncSoon() { if (!ready) return; clearTimeout(syT); syT = setTimeout(push, 800); }
+function payload() { return { t: S.t, d: JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t, theme: S.theme }) }; }
+function push() {
+  if (!ref || !ready) return Promise.resolve();
+  return ref.set(payload()).then(() => { syState = "تم الحفظ"; syUi(); }, (e) => { syState = /permission/i.test(e.message) ? "مرفوض (القواعد أو الحساب غير مسموح)" : "تعذّر الحفظ"; syUi(); toast(syState); });
 }
-const DB = "https://h-sync-c7b55-default-rtdb.europe-west1.firebasedatabase.app";
-async function api(method, body, keep) {
-  const r = await fetch(DB + "/h/" + SY.id + ".json", { method, body, keepalive: !!keep, cache: "no-store", headers: body ? { "content-type": "application/json" } : undefined });
-  if (!r.ok) throw new Error(String(r.status));
-  if (method !== "GET") return null;
-  const v = await r.json(); if (!v || typeof v.d !== "string") return { data: null };
-  try { return { data: JSON.parse(v.d) }; } catch (e) { return { data: null }; }
+function applyRemote(data, first) {
+  const v = S.view; S = clean(data); S.view = v; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
+  setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
+  sel = null; renderAll(); sideBadge(); if (first) fit();
 }
-async function push(keep) {
-  if (!SY.id) return;
-  try { await api("PUT", JSON.stringify({ t: S.t, d: JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t }) }), keep); syState = "تمت المزامنة"; }
-  catch (e) { syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّرت المزامنة"; }
-  syUi();
+function onValue(snapshot) {
+  const v = snapshot.val(); let data = null;
+  if (v && typeof v.d === "string") { try { data = JSON.parse(v.d); } catch (e) {} }
+  if (!ready) {
+    if (data) applyRemote(data, true);
+    else { const old = legacy(); if (old) { S = clean(old); applyTypes(); last = snap(); setTheme(); renderAll(); sideBadge(); fit(); S.t = Date.now(); ready = true; push().then(() => { try { localStorage.removeItem(KEY); } catch (e) {} }); } else { renderAll(); fit(); } }
+    ready = true; loginUi(false); return;
+  }
+  if (data && (+data.t || 0) > (S.t || 0)) applyRemote(data, false);
 }
-async function pull(force) {
-  if (!SY.id) return;
-  try {
-    const { data } = await api("GET");
-    if (data && Array.isArray(data.nodes) && (force || (+data.t || 0) > (S.t || 0))) {
-      const v = S.view, th = S.theme, wasEmpty = !S.nodes.length; S = clean(data); S.view = v; S.theme = th; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
-      persist(); sel = null; renderAll(); sideBadge(); if (wasEmpty || force) fit(); syState = "تم التحديث من السيرفر";
-    } else { if (!data || (+data.t || 0) < (S.t || 0)) await push(); syState = "تمت المزامنة"; }
-  } catch (e) { syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّرت المزامنة"; }
-  syUi();
-}
+function loginUi(show, msg) { const l = $("#login"); l.hidden = !show; if (msg !== undefined) { $("#loginMsg").textContent = msg; $("#loginBtn").hidden = msg === "…" || msg.startsWith("جارٍ") || msg.startsWith("تعذّر تحميل"); } }
 function syUi() { const el = $("#syState"); if (el) el.textContent = syState; }
+function loadSdk(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("sdk")); document.head.appendChild(s); }); }
+async function startAuth() {
+  loginUi(true, "جارٍ التحميل…");
+  try {
+    const base = "https://www.gstatic.com/firebasejs/10.14.1/";
+    await loadSdk(base + "firebase-app-compat.js"); await Promise.all([loadSdk(base + "firebase-auth-compat.js"), loadSdk(base + "firebase-database-compat.js")]);
+  } catch (e) { return loginUi(true, "تعذّر تحميل خدمة الدخول. تحقق من الاتصال."); }
+  firebase.initializeApp(FB);
+  const auth = firebase.auth(), db = firebase.database();
+  $("#loginBtn").onclick = () => { loginUi(true, "…"); auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch((e) => { if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider()); else loginUi(true, e.code === "auth/popup-closed-by-user" ? "" : "تعذّر الدخول: " + (e.code || e.message)); }); };
+  auth.onAuthStateChanged((u) => {
+    if (ref) { ref.off(); ref = null; }
+    ready = false; user = u;
+    if (!u) { S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], t: 0, view: { x: 0, y: 0, k: 1 }, theme: S.theme }; renderAll(); sideBadge(); return loginUi(true, ""); }
+    loginUi(true, "جارٍ تحميل خريطتك…");
+    ref = db.ref("users/" + u.uid);
+    ref.on("value", onValue, (e) => { loginUi(true, /permission/i.test(e.message) ? "هذا الحساب غير مسموح له. جرّب حسابًا آخر." : "تعذّر التحميل"); $("#loginBtn").hidden = false; });
+  });
+  window.__auth = auth;
+}
 function openSync() {
   const draw = () => {
-    dlg(SY.id ? `<h3>المزامنة</h3><p class="note">هذا الجهاز مربوط. أي تعديل ينتقل لبقية الأجهزة المربوطة بنفس الكلمة.</p>
+    dlg(`<h3>الحساب</h3><p class="note">${user ? "مسجّل الدخول: <b dir=\"ltr\">" + esc(user.email || "") + "</b>. خريطتك محفوظة على حسابك وتظهر في أي جهاز تدخل منه." : "غير مسجّل."}</p>
       <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p>
-      <p class="note">رمز الربط: <b dir="ltr">${esc(SY.id.slice(0, 6))}</b> — لازم يتطابق في كل الأجهزة. عقد هذا الجهاز: <b>${S.nodes.length}</b></p>
-      <div class="row end"><button class="btn" id="syNow">مزامنة الآن</button><button class="btn danger" id="syOff">فصل هذا الجهاز</button><button class="btn" id="dClose">تم</button></div>`
-    : `<h3>المزامنة</h3><p class="note">اكتب كلمة مزامنة طويلة (جملة من 4 كلمات أو أكثر). أدخل نفس الكلمة في الجوال ليظهر نفس المحتوى. لا تستخدم كلمة مرور حسابك، ولا تشاركها.</p>
-      <div class="row"><input id="syPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="كلمة المزامنة" maxlength="100"><button class="btn pri" id="syOn">ربط</button></div>
-      <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p><div class="row end"><button class="btn" id="dClose">إغلاق</button></div>`);
+      <div class="row end"><button class="btn" id="syNow">حفظ الآن</button><button class="btn danger" id="syOff">تسجيل الخروج</button><button class="btn" id="dClose">تم</button></div>`);
     $("#dClose").onclick = () => ($("#dlg").hidden = true);
-    const now = $("#syNow"); if (now) now.onclick = async () => { syState = "…"; syUi(); await pull(); await push(); };
-    const off = $("#syOff"); if (off) off.onclick = () => { SY = {}; saveSY(); syState = ""; draw(); };
-    const on = $("#syOn"); if (on) { const go = async () => {
-      const p = $("#syPass").value.trim(); if (p.length < 12) { syState = "الكلمة قصيرة (12 حرفًا على الأقل)"; syUi(); return; }
-      syState = "…"; syUi(); SY = { id: await keyOf(p) }; saveSY();
-      try {
-        const { data } = await api("GET");
-        if (data && data.nodes && data.nodes.length && S.nodes.length && !confirm("يوجد محتوى محفوظ بهذه الكلمة. هل تستبدل محتوى هذا الجهاز به؟")) { await push(); }
-        else if (data && data.nodes) await pull(true); else await push();
-        syState = "تمت المزامنة (" + S.nodes.length + " عقدة)";
-      } catch (e) { SY = {}; saveSY(); syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّر الاتصال"; }
-      draw();
-    }; on.onclick = go; $("#syPass").onkeydown = (e) => { if (e.key === "Enter") go(); }; }
+    $("#syNow").onclick = () => { syState = "…"; syUi(); push(); };
+    $("#syOff").onclick = async () => { await push(); $("#dlg").hidden = true; window.__auth && window.__auth.signOut(); };
   };
   draw();
 }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); else if (SY.id) { clearTimeout(syT); push(true); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && ready) { clearTimeout(syT); push(); } });
 function accSelect(cur, id) {
   if (!S.accounts.length) return `<button class="btn" id="${id}-add" type="button" style="width:100%">＋ أضف حساباتك أولًا</button>`;
   return `<select id="${id}"><option value="">بدون</option>${S.accounts.map((a) => `<option value="${esc(a.id)}" ${a.id === cur ? "selected" : ""}>${esc(a.name || "بدون اسم")}</option>`).join("")}</select>`;
@@ -579,7 +565,7 @@ $("#file").onchange = async (e) => {
 /* ---------- أزرار وكيبورد ---------- */
 $("#add").onclick = () => { const c = boardCenter(); addNode(c.x + (Math.random() - 0.5) * 60, c.y + (Math.random() - 0.5) * 60); };
 $("#undo").onclick = undo;
-$("#theme").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀"; persist(); };
+$("#theme").onclick = () => { S.theme = S.theme === "dark" ? "light" : "dark"; setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀"; touch(); };
 $("#zin").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 1.25); };
 $("#zout").onclick = () => { const b = board.getBoundingClientRect(); zoomAt(b.left + b.width / 2, b.top + b.height / 2, 0.8); };
 $("#zfit").onclick = fit;
@@ -593,12 +579,11 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- البدء ---------- */
 (function init() {
-  const had = load(); applyTypes();
+  applyTypes();
   setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
   last = snap();
-  renderAll(); sideBadge(); pull();
-  if (!had) fit(); else applyView();
-  commit(); undoStack = []; $("#undo").disabled = true;
-  window.__k = { S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
+  renderAll(); sideBadge(); applyView(); startAuth();
+  undoStack = [];
+  window.__k = { onValue, S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
 })();
