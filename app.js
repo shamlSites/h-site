@@ -147,14 +147,18 @@ function renderNodes() {
 function rect(id) { const el = nel(id), n = nodeById(id); if (!el || !n) return null; return { x: n.x, y: n.y, w: NW, h: el.offsetHeight }; }
 function anchors(A, B) {
   const ac = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, bc = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
-  const dx = bc.x - ac.x, dy = bc.y - ac.y; let p1, p2, c1, c2;
-  const vertical = Math.abs(dy) > Math.abs(dx) * 0.55 + (A.h + B.h) / 4;
+  const dx = bc.x - ac.x, dy = bc.y - ac.y;
+  const gapX = dx > 0 ? B.x - (A.x + A.w) : A.x - (B.x + B.w), gapY = dy > 0 ? B.y - (A.y + A.h) : A.y - (B.y + B.h);
+  let vertical = Math.abs(dy) > Math.abs(dx) * 0.55 + (A.h + B.h) / 4;
+  if (vertical && gapY < 24 && gapX > 0) vertical = false;   // متداخلان رأسيًا: نربط من الجنب
+  if (!vertical && gapX < 24 && gapY > 0) vertical = true;   // متداخلان أفقيًا: نربط من فوق/تحت
+  let p1, p2, c1, c2;
   if (vertical) {
     const down = dy > 0; p1 = { x: ac.x, y: down ? A.y + A.h : A.y }; p2 = { x: bc.x, y: down ? B.y : B.y + B.h };
-    const o = Math.max(40, Math.abs(dy) / 2); c1 = { x: p1.x, y: p1.y + (down ? o : -o) }; c2 = { x: p2.x, y: p2.y + (down ? -o : o) };
+    const o = Math.min(120, Math.max(24, Math.max(gapY, 0) / 2)); c1 = { x: p1.x, y: p1.y + (down ? o : -o) }; c2 = { x: p2.x, y: p2.y + (down ? -o : o) };
   } else {
     const right = dx > 0; p1 = { x: right ? A.x + A.w : A.x, y: ac.y }; p2 = { x: right ? B.x : B.x + B.w, y: bc.y };
-    const o = Math.max(40, Math.abs(dx) / 2); c1 = { x: p1.x + (right ? o : -o), y: p1.y }; c2 = { x: p2.x + (right ? -o : o), y: p2.y };
+    const o = Math.min(120, Math.max(24, Math.max(gapX, 0) / 2)); c1 = { x: p1.x + (right ? o : -o), y: p1.y }; c2 = { x: p2.x + (right ? -o : o), y: p2.y };
   }
   return [p1, c1, c2, p2];
 }
