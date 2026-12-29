@@ -322,15 +322,18 @@ async function keyOf(pass) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: te.encode("h-khareeta-v1"), iterations: 150000, hash: "SHA-256" }, base, 256);
   return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+const DB = "https://h-sync-c7b55-default-rtdb.europe-west1.firebasedatabase.app";
 async function api(method, body, keep) {
-  const r = await fetch("/api/data", { method, headers: { "x-key": SY.id, "content-type": "application/json" }, body, keepalive: !!keep, cache: "no-store" });
+  const r = await fetch(DB + "/h/" + SY.id + ".json", { method, body, keepalive: !!keep, cache: "no-store", headers: body ? { "content-type": "application/json" } : undefined });
   if (!r.ok) throw new Error(String(r.status));
-  return method === "GET" ? r.json() : null;
+  if (method !== "GET") return null;
+  const v = await r.json(); if (!v || typeof v.d !== "string") return { data: null };
+  try { return { data: JSON.parse(v.d) }; } catch (e) { return { data: null }; }
 }
 async function push(keep) {
   if (!SY.id) return;
-  try { await api("PUT", JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t, theme: S.theme }), keep); syState = "تمت المزامنة"; }
-  catch (e) { syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر" : "تعذّرت المزامنة"; }
+  try { await api("PUT", JSON.stringify({ t: S.t, d: JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t }) }), keep); syState = "تمت المزامنة"; }
+  catch (e) { syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّرت المزامنة"; }
   syUi();
 }
 async function pull(force) {
@@ -341,7 +344,7 @@ async function pull(force) {
       const v = S.view, th = S.theme; S = clean(data); S.view = v; S.theme = th; applyTypes(); last = snap(); undoStack = []; $("#undo").disabled = true;
       persist(); sel = null; renderAll(); sideBadge(); syState = "تم التحديث من السيرفر";
     } else { if (!data || (+data.t || 0) < (S.t || 0)) await push(); syState = "تمت المزامنة"; }
-  } catch (e) { syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر" : "تعذّرت المزامنة"; }
+  } catch (e) { syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّرت المزامنة"; }
   syUi();
 }
 function syUi() { const el = $("#syState"); if (el) el.textContent = syState; }
@@ -364,7 +367,7 @@ function openSync() {
         if (data && data.nodes && data.nodes.length && S.nodes.length && !confirm("يوجد محتوى محفوظ بهذه الكلمة. هل تستبدل محتوى هذا الجهاز به؟")) { await push(); }
         else if (data && data.nodes) await pull(true); else await push();
         syState = "تمت المزامنة";
-      } catch (e) { SY = {}; saveSY(); syState = e.message === "501" || e.message === "404" ? "غير مفعّلة على السيرفر بعد" : "تعذّر الاتصال"; }
+      } catch (e) { SY = {}; saveSY(); syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّر الاتصال"; }
       draw();
     }; on.onclick = go; $("#syPass").onkeydown = (e) => { if (e.key === "Enter") go(); }; }
   };

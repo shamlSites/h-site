@@ -1,7 +1,5 @@
 {
   "name": "h-site",
-  "main": "worker.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "kv_namespaces": [{ "binding": "KV" }]
+  "assets": { "directory": "./" }
 }
