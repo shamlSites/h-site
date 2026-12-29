@@ -9,7 +9,12 @@ const TYPES = {
   idea:    { name: "فكرة",         em: "💡" },
 };
 const TYPE_DEF = JSON.parse(JSON.stringify(TYPES));
-function applyTypes() { Object.keys(TYPES).forEach((k) => { const o = (S.types || {})[k] || {}; TYPES[k].name = o.name || TYPE_DEF[k].name; TYPES[k].em = o.em || TYPE_DEF[k].em; }); }
+const isCustom = (k) => /^c_[a-z0-9]{1,10}$/.test(k), okColor = (c) => /^#[0-9a-f]{6}$/i.test(c || "");
+function applyTypes() {
+  Object.keys(TYPES).forEach((k) => { if (isCustom(k)) delete TYPES[k]; });
+  Object.keys(TYPE_DEF).forEach((k) => { const o = (S.types || {})[k] || {}; TYPES[k].name = o.name || TYPE_DEF[k].name; TYPES[k].em = o.em || TYPE_DEF[k].em; });
+  Object.keys(S.types || {}).filter(isCustom).forEach((k) => { const o = S.types[k]; TYPES[k] = { name: o.name || "تصنيف", em: o.em || "🏷️" }; document.documentElement.style.setProperty("--t-" + k, okColor(o.color) ? o.color : "#8f9ab0"); });
+}
 const KEY = "khareeta-v1";
 const NW = 190, SNAP = 20, MAXN = 400;
 const $ = (s) => document.querySelector(s);
@@ -32,12 +37,13 @@ function clean(d) {
   const aids = new Set(), accounts = [];
   (d.accounts || []).slice(0, 80).forEach((a) => { if (!a || typeof a.id !== "string" || aids.has(a.id)) return; aids.add(a.id); accounts.push({ id: a.id.slice(0, 20), name: String(a.name || "").slice(0, 40) }); });
   const types = {};
-  Object.keys(TYPES).forEach((k) => { const o = (d.types || {})[k]; if (o && typeof o === "object") types[k] = { name: String(o.name || "").slice(0, 24), em: String(o.em || "").slice(0, 4) }; });
+  Object.keys(d.types || {}).slice(0, 40).forEach((k) => { const o = d.types[k]; if (!(TYPE_DEF[k] || isCustom(k)) || !o || typeof o !== "object") return; types[k] = { name: String(o.name || "").slice(0, 24), em: String(o.em || "").slice(0, 4) }; if (isCustom(k)) types[k].color = okColor(o.color) ? o.color : "#8f9ab0"; });
+  const tOk = (t) => !!(TYPE_DEF[t] || (isCustom(t) && types[t]));
   const ids = new Set(), nodes = [];
   (d.nodes || []).slice(0, MAXN).forEach((n) => {
     if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
     ids.add(n.id);
-    nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: TYPES[n.type] ? n.type : "idea",
+    nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: tOk(n.type) ? n.type : "idea",
       account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t) });
   });
   const seen = new Set(), edges = [];
@@ -259,14 +265,26 @@ function openAccounts() {
 }
 function openTypes() {
   const draw = () => {
-    dlg(`<h3>تسمية الأنواع</h3><p class="note">غيّر اسم كل نوع ورمزه كما تريد.</p>
-      <div class="rows">${Object.keys(TYPES).map((k) => `<div class="row"><input class="em" data-k="${k}" data-f="em" value="${esc(TYPES[k].em)}" maxlength="4" aria-label="الرمز"><input data-k="${k}" data-f="name" value="${esc(TYPES[k].name)}" maxlength="24" aria-label="الاسم"></div>`).join("")}</div>
-      <div class="row end"><button class="btn" id="tReset">استعادة الافتراضي</button><button class="btn pri" id="dClose">تم</button></div>`);
+    const cs = Object.keys(S.types || {}).filter(isCustom);
+    dlg(`<h3>التصنيفات</h3><p class="note">غيّر اسم كل تصنيف ورمزه، أو أضف تصنيفات جديدة بلونك.</p>
+      <div class="rows">${Object.keys(TYPE_DEF).map((k) => `<div class="row"><input class="em" data-k="${k}" data-f="em" value="${esc(TYPES[k].em)}" maxlength="4" aria-label="الرمز"><input data-k="${k}" data-f="name" value="${esc(TYPES[k].name)}" maxlength="24" aria-label="الاسم"></div>`).join("")}
+      ${cs.map((k) => `<div class="row"><input class="em" data-k="${k}" data-f="em" value="${esc(S.types[k].em || "")}" maxlength="4" aria-label="الرمز"><input data-k="${k}" data-f="name" value="${esc(S.types[k].name || "")}" maxlength="24" aria-label="الاسم"><input type="color" class="clr" data-k="${k}" data-f="color" value="${okColor(S.types[k].color) ? S.types[k].color : "#8f9ab0"}" aria-label="اللون"><button class="btn" data-del="${k}" title="حذف">✕</button></div>`).join("")}</div>
+      <div class="row end"><button class="btn" id="tAdd">＋ تصنيف جديد</button><button class="btn" id="tReset">استعادة الأسماء</button><button class="btn pri" id="dClose">تم</button></div>`);
+    const after = () => { applyTypes(); commit(); renderChips(); renderNodes(); renderPanel(); };
     $("#dClose").onclick = () => ($("#dlg").hidden = true);
-    $("#tReset").onclick = () => { S.types = {}; applyTypes(); commit(); renderChips(); renderNodes(); renderPanel(); draw(); };
+    $("#tReset").onclick = () => { const keep = {}; cs.forEach((k) => (keep[k] = S.types[k])); S.types = keep; after(); draw(); };
+    $("#tAdd").onclick = () => {
+      if (cs.length >= 20) return toast("وصلت للحد الأقصى");
+      const pal = ["#e5736b", "#5ec2b7", "#c58af9", "#f2c14e", "#6cb2ff", "#9be15d", "#ff8fc0", "#8fd3e8"], k = "c_" + uid().replace(/[^a-z0-9]/gi, "").toLowerCase().slice(0, 8);
+      S.types[k] = { name: "تصنيف جديد", em: "🏷️", color: pal[cs.length % pal.length] }; after(); draw();
+    };
     $$("#dbox [data-k]").forEach((i) => (i.onchange = () => {
-      const k = i.dataset.k; S.types[k] = S.types[k] || {};
-      S.types[k][i.dataset.f] = i.value.trim(); applyTypes(); commit(); renderChips(); renderNodes(); renderPanel();
+      const k = i.dataset.k; S.types[k] = S.types[k] || {}; S.types[k][i.dataset.f] = i.value.trim(); after();
+    }));
+    $$("#dbox [data-del]").forEach((b) => (b.onclick = () => {
+      const k = b.dataset.del, used = S.nodes.filter((n) => n.type === k).length;
+      if (used && !confirm("هذا التصنيف مستخدم في " + used + " عقدة وستتحول إلى «فكرة». متابعة؟")) return;
+      S.nodes.forEach((n) => { if (n.type === k) n.type = "idea"; }); delete S.types[k]; off.delete(k); after(); draw();
     }));
   };
   draw();

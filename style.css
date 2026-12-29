@@ -168,3 +168,4 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .login .box{text-align:center;display:grid;gap:14px;justify-items:center}
 .login .big{width:56px;height:56px;border-radius:16px;font-size:30px}
 .login p{margin:0;color:var(--mut);min-height:1.5em}
+.dlg input.clr{flex:none;width:44px;padding:2px;height:38px}
