@@ -22,7 +22,7 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const uid = () => Math.random().toString(36).slice(2, 9);
 
-let S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], t: 0, view: { x: 0, y: 0, k: 1 }, theme: "dark" };
+let S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], items: [], itemsOff: false, t: 0, view: { x: 0, y: 0, k: 1 }, theme: "dark" };
 let sel = null;               // {kind:"node"|"edge", id}
 let off = new Set();          // أنواع مخفية بالفلتر
 let query = "";
@@ -30,7 +30,7 @@ let undoStack = [], last = "";
 let storageWarned = false;
 
 /* ---------- التخزين ---------- */
-const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks });
+const snap = () => JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, items: S.items });
 function persist() {} // لا شيء يُحفظ في المتصفح؛ الحفظ على الحساب فقط
 const legacy = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); return d && Array.isArray(d.nodes) && d.nodes.length ? d : null; } catch (e) { return null; } };
 function clean(d) {
@@ -53,7 +53,7 @@ function clean(d) {
     edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
-  return { nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
+  return { items: cleanItems(d.items), itemsOff: !!d.itemsOff, nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
 }
 function commit() {
   const now = snap();
@@ -63,7 +63,7 @@ function commit() {
 function undo() {
   if (!undoStack.length) return;
   const prev = JSON.parse(undoStack.pop() || '{"nodes":[],"edges":[]}');
-  S.nodes = prev.nodes || []; S.edges = prev.edges || []; S.accounts = prev.accounts || []; S.types = prev.types || {}; S.tasks = prev.tasks || []; applyTypes(); renderChips(); last = snap();
+  S.nodes = prev.nodes || []; S.edges = prev.edges || []; S.accounts = prev.accounts || []; S.types = prev.types || {}; S.tasks = prev.tasks || []; S.items = prev.items || []; applyTypes(); renderChips(); last = snap();
   if (sel && !find(sel)) sel = null;
   touch(); persist(); renderAll(); sideBadge(); $("#undo").disabled = !undoStack.length;
 }
@@ -71,7 +71,7 @@ let ct; const commitSoon = () => { clearTimeout(ct); ct = setTimeout(commit, 600
 
 /* ---------- أدوات ---------- */
 const nodeById = (id) => S.nodes.find((n) => n.id === id);
-const find = (s) => (s.kind === "node" ? nodeById(s.id) : S.edges.find((e) => e.id === s.id));
+const find = (s) => (s.kind === "node" ? nodeById(s.id) : s.kind === "item" ? S.items.find((i) => i.id === s.id) : S.edges.find((e) => e.id === s.id));
 const nel = (id) => document.getElementById("n-" + id);
 function safeUrl(u) {
   u = (u || "").trim(); if (!u) return "";
@@ -98,7 +98,7 @@ function hiddenSet() {
 /* ---------- الرسم ---------- */
 function applyView() {
   const { x, y, k } = S.view;
-  $("#world").style.transform = `translate(${x}px,${y}px) scale(${k})`;
+  $("#world").style.transform = `translate(${x}px,${y}px) scale(${k})`; $("#world").style.setProperty("--ik", 1 / k);
   const b = $("#board").style, g = k < 0.5 ? 100 * k : SNAP * k;
   b.setProperty("--g", g + "px"); b.setProperty("--G", 100 * k + "px");
   b.setProperty("--bx", x + "px"); b.setProperty("--by", y + "px");
@@ -198,27 +198,28 @@ function updateDim() {
     const el = nel(n.id); if (!el) return;
     const text = (n.title + " " + n.note + " " + n.url + " " + tagsOf(n).map((k) => TYPES[k].name).join(" ") + " " + accName(n.account)).toLowerCase();
     const match = q && text.includes(q);
-    let dim = allOff(n) || (q && !match) || (sel && !q && !nb.has(n.id));
+    let dim = allOff(n) || (q && !match) || (sel && sel.kind !== "item" && !q && !nb.has(n.id));
     el.classList.toggle("dim", !!dim); el.classList.toggle("hit", !!match && !allOff(n));
     el.classList.toggle("sel", !!(sel && sel.kind === "node" && sel.id === n.id));
   });
   document.querySelectorAll("#edges g").forEach((g) => {
     const id = g.dataset.e, e = S.edges.find((x) => x.id === id); if (!e) return;
     const na = nodeById(e.a), nb2 = nodeById(e.b), txt = (n) => (n.title + " " + n.note + " " + n.url + " " + tagsOf(n).map((k) => TYPES[k].name).join(" ") + " " + accName(n.account)).toLowerCase();
-    const dimmed = allOff(na) || allOff(nb2) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && !q && !ne.has(id));
+    const dimmed = allOff(na) || allOff(nb2) || (q && !(txt(na).includes(q) && txt(nb2).includes(q))) || (sel && sel.kind !== "item" && !q && !ne.has(id));
     g.classList.toggle("dim", !!dimmed);
     g.classList.toggle("sel", !!(sel && sel.kind === "edge" && sel.id === id));
   });
   $("#hint").hidden = S.nodes.length > 0;
 }
 function setTheme() { document.documentElement.dataset.theme = S.theme; const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = S.theme === "dark" ? "#14171f" : "#f4f2ec"; }
-function renderAll() { renderChips(); renderNodes(); applyView(); renderPanel(); setTheme(); }
+function renderAll() { renderChips(); renderNodes(); applyView(); renderPanel(); setTheme(); renderItems(); }
 
 /* ---------- اللوحة الجانبية ---------- */
 function renderPanel() {
   const p = $("#panel");
   if (!sel || !find(sel)) { p.hidden = true; p.innerHTML = ""; return; }
   p.hidden = false;
+  if (sel.kind === "item") return itemPanel(p, find(sel));
   if (sel.kind === "node") {
     const n = nodeById(sel.id), hasKids = S.edges.some((e) => par(e) === n.id);
     p.innerHTML = `<h3>عقدة <button class="x" id="px" aria-label="إغلاق">×</button></h3>
@@ -353,7 +354,7 @@ const FB = { apiKey: "AIzaSyAi8Plts4jb8eY0WF0paob5Dt9DnSD3cQw", authDomain: "h-s
 let user = null, ref = null, ready = false, syT, syState = "";
 const touch = () => { S.t = Date.now(); syncSoon(); };
 function syncSoon() { if (!ready) return; clearTimeout(syT); syT = setTimeout(push, 800); }
-function payload() { return { t: S.t, d: JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, t: S.t, theme: S.theme }) }; }
+function payload() { return { t: S.t, d: JSON.stringify({ nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, items: S.items, itemsOff: S.itemsOff, t: S.t, theme: S.theme }) }; }
 function push() {
   if (!ref || !ready) return Promise.resolve();
   return ref.set(payload()).then(() => { syState = "تم الحفظ"; syUi(); }, (e) => { syState = /permission/i.test(e.message) ? "مرفوض (القواعد أو الحساب غير مسموح)" : "تعذّر الحفظ"; syUi(); toast(syState); });
@@ -388,7 +389,7 @@ async function startAuth() {
   auth.onAuthStateChanged((u) => {
     if (ref) { ref.off(); ref = null; }
     ready = false; user = u;
-    if (!u) { S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], t: 0, view: { x: 0, y: 0, k: 1 }, theme: S.theme }; renderAll(); sideBadge(); return loginUi(true, ""); }
+    if (!u) { S = { nodes: [], edges: [], accounts: [], types: {}, tasks: [], items: [], itemsOff: false, t: 0, view: { x: 0, y: 0, k: 1 }, theme: S.theme }; renderAll(); sideBadge(); return loginUi(true, ""); }
     loginUi(true, "جارٍ تحميل خريطتك…");
     ref = db.ref("users/" + u.uid);
     ref.on("value", onValue, (e) => { loginUi(true, /permission/i.test(e.message) ? "هذا الحساب غير مسموح له. جرّب حسابًا آخر." : "تعذّر التحميل"); $("#loginBtn").hidden = false; });
@@ -427,12 +428,13 @@ function refreshNode() {
   drawEdges(); updateDim();
 }
 function select(s) { sel = s; renderPanelAndMarks(); }
-function renderPanelAndMarks() { drawEdges(); updateDim(); renderPanel(); }
+function renderPanelAndMarks() { drawEdges(); updateDim(); renderPanel(); renderItems(); }
 function delSel() {
   if (!sel) return;
   if (sel.kind === "node") { S.edges = S.edges.filter((e) => e.a !== sel.id && e.b !== sel.id); S.nodes = S.nodes.filter((n) => n.id !== sel.id); }
+  else if (sel.kind === "item") S.items = S.items.filter((i) => i.id !== sel.id);
   else S.edges = S.edges.filter((e) => e.id !== sel.id);
-  sel = null; commit(); renderNodes(); renderPanel();
+  sel = null; commit(); renderNodes(); renderPanel(); renderItems();
 }
 
 /* ---------- إضافة ---------- */
@@ -456,7 +458,8 @@ function addEdge(a, b) {
 const board = $("#board"), ptrs = new Map();
 let mode = null, drag = null, pinch = null, moved = false;
 board.addEventListener("pointerdown", (ev) => {
-  if (ev.target.closest(".zoom,.hint,a.lk,.side,.fold")) return;
+  if (ev.target.closest(".zoom,.hint,a.lk,.side,.fold,#tools,#toolmenu,#penbar")) return;
+  if (window.__itemsHandle && window.__itemsHandle(ev)) return;
   board.setPointerCapture && board.setPointerCapture(ev.pointerId);
   ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
   if (ptrs.size === 2) { startPinch(); return; }
@@ -565,6 +568,7 @@ async function pngExport() {
   try { await document.fonts.ready; } catch (e) {}
   const R = {}; let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
   ns.forEach((n) => { const r = rect(n.id); R[n.id] = r; x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y); x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h + 14); });
+  const ib = itemsBounds(); if (ib) { x1 = Math.min(x1, ib[0]); y1 = Math.min(y1, ib[1]); x2 = Math.max(x2, ib[2]); y2 = Math.max(y2, ib[3]); }
   const pad = 60, W = x2 - x1 + pad * 2, H = y2 - y1 + pad * 2, sc = Math.min(2, 8000 / Math.max(W, H)), cv = document.createElement("canvas");
   cv.width = Math.round(W * sc); cv.height = Math.round(H * sc); const c = cv.getContext("2d"); c.scale(sc, sc); c.translate(pad - x1, pad - y1);
   const cs = getComputedStyle(document.documentElement), V = (n) => cs.getPropertyValue(n).trim(), tcol = (t) => V("--t-" + t);
@@ -573,6 +577,7 @@ async function pngExport() {
   for (let gx = Math.floor((x1 - pad) / 100) * 100; gx < x2 + pad; gx += 100) { c.moveTo(gx, y1 - pad); c.lineTo(gx, y2 + pad); }
   for (let gy = Math.floor((y1 - pad) / 100) * 100; gy < y2 + pad; gy += 100) { c.moveTo(x1 - pad, gy); c.lineTo(x2 + pad, gy); } c.stroke();
   c.direction = "rtl"; c.textBaseline = "alphabetic";
+  itemsPNG(c, V, "shapes"); c.direction = "rtl"; c.textAlign = "right";
   S.edges.forEach((e) => {
     if (!R[e.a] || !R[e.b]) return; const p = anchors(R[e.a], R[e.b]);
     c.strokeStyle = tcol(nodeById(e.a).type); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
@@ -598,6 +603,7 @@ async function pngExport() {
     if (n.note) { c.fillStyle = V("--mut"); c.font = "400 12.5px Cairo, sans-serif"; wrap(c, n.note, r.w - 22).slice(0, 3).forEach((ln) => { y += 19; c.fillText(ln, rx, y); }); }
     const u = safeUrl(n.url); if (u) { y += 19; c.fillStyle = V("--acc"); c.font = "400 11.5px Cairo, sans-serif"; c.textAlign = "right"; c.direction = "ltr"; c.fillText(host(u), rx, y); c.direction = "rtl"; }
   });
+  itemsPNG(c, V, "notes");
   cv.toBlob((b) => b && download("khareeta.png", b), "image/png");
 }
 function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
@@ -611,14 +617,15 @@ $("#menu").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; }
 document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest("#menuBox,#menu")) menu.hidden = true; });
 menu.addEventListener("click", (e) => {
   const a = e.target.dataset.a; if (!a) return; menu.hidden = true;
-  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 3, nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks }, null, 1)], { type: "application/json" }));
+  if (a === "json") download("khareeta-backup.json", new Blob([JSON.stringify({ app: "khareeta", v: 3, nodes: S.nodes, edges: S.edges, accounts: S.accounts, types: S.types, tasks: S.tasks, items: S.items, itemsOff: S.itemsOff }, null, 1)], { type: "application/json" }));
   if (a === "import") $("#file").click();
   if (a === "png") pngExport();
   if (a === "accounts") openAccounts();
+  if (a === "items") toggleItems();
   if (a === "types") openTypes();
   if (a === "side") openSide();
   if (a === "sync") openSync();
-  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; S.accounts = []; S.tasks = []; sel = null; sideBadge(); commit(); renderNodes(); renderPanel(); fit(); }
+  if (a === "clear") { if (!confirm("سيُمسح كل شيء من هذا المتصفح. هل صدّرت نسخة احتياطية؟")) return; S.nodes = []; S.edges = []; S.accounts = []; S.tasks = []; S.items = []; sel = null; sideBadge(); commit(); renderNodes(); renderPanel(); fit(); }
 });
 $("#file").onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -626,7 +633,7 @@ $("#file").onchange = async (e) => {
     if (f.size > 2e6) throw 0; const d = JSON.parse(await f.text()); if (!d || !Array.isArray(d.nodes)) throw 0;
     const c = clean(d); if (!c.nodes.length) throw 0;
     if (S.nodes.length && !confirm("سيستبدل الاستيراد خريطتك الحالية. متابعة؟")) return;
-    S.nodes = c.nodes; S.edges = c.edges; S.accounts = c.accounts; S.types = c.types; S.tasks = c.tasks; applyTypes(); sel = null; commit(); renderChips(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
+    S.nodes = c.nodes; S.edges = c.edges; S.accounts = c.accounts; S.types = c.types; S.tasks = c.tasks; S.items = c.items; S.itemsOff = c.itemsOff; applyTypes(); sel = null; commit(); renderChips(); renderNodes(); renderPanel(); fit(); toast("تم الاستيراد");
   } catch (er) { toast("الملف غير صالح"); }
 };
 
@@ -650,8 +657,8 @@ document.addEventListener("keydown", (e) => {
   applyTypes();
   setTheme(); $("#theme").textContent = S.theme === "dark" ? "☾" : "☀";
   last = snap();
-  renderAll(); sideBadge(); applyView(); startAuth();
+  itemsInit(); renderAll(); sideBadge(); applyView(); startAuth();
   undoStack = [];
-  window.__k = { alignGuides, onValue, S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
+  window.__k = { renderItems, addItem, S: () => S, alignGuides, onValue, S: () => S, addNode, addEdge, renderNodes, fit, select, undo, commit, openAccounts, openTypes, openSide, drawEdges };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawEdges(); });
 })();

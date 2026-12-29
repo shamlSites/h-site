@@ -182,3 +182,30 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .xc{border:1px solid var(--line);background:var(--card2);color:var(--mut);border-radius:99px;padding:4px 10px;font-size:12.5px;cursor:pointer}
 .xc.on{border-color:var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);font-weight:700}
 .node .tys{margin-top:7px}.node .tys .ty{margin-top:0}
+
+/* ملاحظات وأشكال */
+.shapes{position:absolute;left:0;top:0;pointer-events:none}
+.shapes .hit{cursor:grab}.shapes .vis{pointer-events:none}
+#notes,#hd{position:absolute;left:0;top:0;width:0;height:0}
+.items-off #shapes,.items-off #notes,.items-off #hd{display:none}
+.note{position:absolute;box-sizing:border-box;background-color:var(--nc);background-image:repeating-linear-gradient(to bottom,transparent 0 25px,rgba(0,0,0,.42) 25px 26px);color:#222;padding:0 10px;font-size:15px;font-weight:600;line-height:26px;cursor:grab;overflow:hidden;box-shadow:0 8px 18px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.35) inset;border-radius:2px;transform-origin:50% 50%;white-space:pre-wrap;word-break:break-word}
+.note .ntx{padding-top:0;height:100%;overflow:hidden}
+.note.min{display:grid;place-items:center;font-size:18px;padding:0;background-image:none;cursor:pointer}
+.note.sel{outline:2px solid var(--acc);outline-offset:3px}
+.selbox{position:absolute;border:1px dashed var(--acc);pointer-events:none;transform-origin:50% 50%}
+.hd{position:absolute;width:calc(22px*var(--ik,1));height:calc(22px*var(--ik,1));border-radius:50%;background:var(--acc);border:calc(3px*var(--ik,1)) solid var(--bg);pointer-events:auto;touch-action:none;transform:translate(-50%,-50%);cursor:pointer}
+.hd.rs{right:calc(-0px);bottom:0;left:auto;top:auto;transform:translate(50%,50%);border-radius:5px}
+.hd.ro{left:50%;top:calc(-30px*var(--ik,1));}
+.selbox .rl{position:absolute;left:50%;top:calc(-30px*var(--ik,1));width:0;height:calc(30px*var(--ik,1));border-left:1px dashed var(--acc)}
+.board.pen{cursor:crosshair}
+.penbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:8;display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 12px;box-shadow:var(--shadow);max-width:calc(100% - 20px);flex-wrap:wrap;justify-content:center}
+.penbar span{font-size:12.5px;color:var(--mut)}
+.penbar[hidden],.toolmenu[hidden]{display:none}
+.sw{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);background:var(--c);padding:0;cursor:pointer}
+.sw.on{border-color:var(--ink);transform:scale(1.15)}
+.sws{display:flex;gap:8px;flex-wrap:wrap}
+.side.tl{bottom:calc(68px + env(safe-area-inset-bottom));font-size:20px}
+.toolmenu{position:absolute;right:12px;bottom:calc(120px + env(safe-area-inset-bottom));z-index:9;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;display:grid;gap:2px;box-shadow:var(--shadow);animation:pop .16s cubic-bezier(.23,1,.32,1);transform-origin:bottom right}
+.toolmenu button{background:none;border:0;color:var(--ink);font:inherit;text-align:right;padding:9px 14px;border-radius:9px;cursor:pointer;min-width:140px}
+@media (hover:hover) and (pointer:fine){.toolmenu button:hover{background:var(--card2)}}
+.toolmenu button:active{background:var(--card2)}
