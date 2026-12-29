@@ -44,7 +44,7 @@ function clean(d) {
     if (!n || typeof n.id !== "string" || ids.has(n.id)) return;
     ids.add(n.id);
     nodes.push({ id: n.id.slice(0, 20), x: +n.x || 0, y: +n.y || 0, title: String(n.title || "").slice(0, 80), type: tOk(n.type) ? n.type : "idea",
-      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t) });
+      account: aids.has(n.account) ? n.account : "", emoji: String(n.emoji || "").slice(0, 4), url: String(n.url || "").slice(0, 300), note: String(n.note || "").slice(0, 600), collapsed: !!n.collapsed, tasks: (Array.isArray(n.tasks) ? n.tasks : []).slice(0, 30).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t) });
   });
   const seen = new Set(), edges = [];
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
@@ -53,7 +53,7 @@ function clean(d) {
     edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
-  return { nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d) })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
+  return { nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
 }
 function commit() {
   const now = snap();
@@ -112,16 +112,19 @@ function renderChips() {
     c.appendChild(b);
   });
 }
+const PCOL = { 1: "#ff5d6c", 2: "#f2c14e", 3: "#5ec27a" }, PNAME = { 1: "مهمة", 2: "يمكن تأجيلها", 3: "كماليات" };
 const openTasks = (n) => (n.tasks || []).filter((t) => !t.d).length;
+const minP = (a) => a.filter((t) => !t.d).reduce((m, t) => Math.min(m, t.p || 1), 9);
+const taskDot = (attr, p) => `<button type="button" class="pr p${p || 1}" ${attr} title="${PNAME[p || 1]} (اضغط للتغيير)" aria-label="الأولوية: ${PNAME[p || 1]}"></button>`;
 function renderNodes() {
   const hid = hiddenSet(), wrap = $("#nodes"); wrap.innerHTML = "";
-  const ht = {}, count = {}, hasKid = new Set(S.edges.map(par)); // عدد الفروع المخفية لكل جذر
+  const hp = {}, ht = {}, count = {}, hasKid = new Set(S.edges.map(par)); // عدد الفروع المخفية لكل جذر
   if (S.nodes.some((n) => n.collapsed)) {
     const kids = {}; S.edges.forEach((e) => (kids[par(e)] = kids[par(e)] || []).push(chi(e)));
     S.nodes.filter((n) => n.collapsed).forEach((r) => {
       const q = [...(kids[r.id] || [])], vis = new Set([r.id]); let c = 0;
       while (q.length) { const x = q.pop(); if (vis.has(x)) continue; vis.add(x); c++; (kids[x] || []).forEach((y) => q.push(y)); }
-      count[r.id] = c; ht[r.id] = [...vis].filter((i) => i !== r.id).reduce((a, i) => a + openTasks(nodeById(i) || {}), 0);
+      count[r.id] = c; const hs = [...vis].filter((i) => i !== r.id).map((i) => nodeById(i)).filter(Boolean); ht[r.id] = hs.reduce((a, x) => a + openTasks(x), 0); hp[r.id] = hs.reduce((m, x) => Math.min(m, minP(x.tasks || [])), 9);
     });
   }
   S.nodes.forEach((n) => {
@@ -134,7 +137,7 @@ function renderNodes() {
       ${n.note ? `<div class="nt">${esc(n.note)}</div>` : ""}
       ${url ? `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(host(url))}</a>` : ""}
       ${hasKid.has(n.id) ? `<button class="fold${n.collapsed ? " on" : ""}" type="button" title="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}" aria-label="${n.collapsed ? "إظهار الفروع" : "إخفاء الفروع"}">${n.collapsed ? "+" + (count[n.id] || "") : "−"}</button>` : ""}
-      ${openTasks(n) + (ht[n.id] || 0) ? `<span class="todo${ht[n.id] ? " in" : ""}" title="${ht[n.id] ? "تشمل مهام داخل الفروع المطوية" : "مهام غير مكتملة"}">${openTasks(n) + (ht[n.id] || 0)}</span>` : ""}
+      ${openTasks(n) + (ht[n.id] || 0) ? `<span class="todo p${Math.min(minP(n.tasks || []), hp[n.id] || 9)}${ht[n.id] ? " in" : ""}" title="${ht[n.id] ? "تشمل مهام داخل الفروع المطوية" : "مهام غير مكتملة"}">${openTasks(n) + (ht[n.id] || 0)}</span>` : ""}
       ${accName(n.account) ? `<span class="acc" title="الحساب">${esc(accName(n.account))}</span>` : ""}
       <div class="dot" title="اسحب لربطها بعقدة أخرى"></div>`;
     wrap.appendChild(el);
@@ -298,34 +301,39 @@ function openTypes() {
   };
   draw();
 }
+let newP = 1;
 function drawTasks(n) {
   n.tasks = n.tasks || []; const box = $("#tk");
-  box.innerHTML = n.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة"><input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") +
-    `<div class="tk"><input class="tx" id="tkNew" maxlength="100" placeholder="مهمة جديدة ثم Enter"></div>`;
+  box.innerHTML = n.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة">${taskDot(`data-pi="${i}"`, t.p)}<input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") +
+    `<div class="tk">${taskDot('id="tkP"', newP)}<input class="tx" id="tkNew" maxlength="100" placeholder="مهمة جديدة ثم Enter"></div>`;
   const sync = () => { commit(); renderNodes(); };
   $$("#tk [data-i]").forEach((c) => (c.onchange = () => { n.tasks[+c.dataset.i].d = c.checked; sync(); drawTasks(n); }));
   $$("#tk [data-t]").forEach((c) => (c.onchange = () => { const v = c.value.trim(); if (v) n.tasks[+c.dataset.t].t = v; else n.tasks.splice(+c.dataset.t, 1); sync(); drawTasks(n); }));
   $$("#tk [data-r]").forEach((c) => (c.onclick = () => { n.tasks.splice(+c.dataset.r, 1); sync(); drawTasks(n); }));
-  $("#tkNew").onkeydown = (e) => { if (e.key !== "Enter") return; const v = e.target.value.trim(); if (!v) return; if (n.tasks.length >= 30) return toast("وصلت للحد الأقصى"); n.tasks.push({ t: v, d: false }); sync(); drawTasks(n); $("#tkNew").focus(); };
+  $$("#tk [data-pi]").forEach((c) => (c.onclick = () => { const t = n.tasks[+c.dataset.pi]; t.p = (t.p || 1) % 3 + 1; sync(); drawTasks(n); }));
+  $("#tkP").onclick = () => { const v = $("#tkNew").value; newP = newP % 3 + 1; drawTasks(n); $("#tkNew").value = v; $("#tkNew").focus(); };
+  $("#tkNew").onkeydown = (e) => { if (e.key !== "Enter") return; const v = e.target.value.trim(); if (!v) return; if (n.tasks.length >= 30) return toast("وصلت للحد الأقصى"); n.tasks.push({ t: v, d: false, p: newP }); sync(); drawTasks(n); $("#tkNew").focus(); };
 }
 
 /* ---------- المهام الجانبية ---------- */
 $("#side").onclick = () => openSide();
-function sideBadge() { const n = S.tasks.filter((t) => !t.d).length, b = $("#side"); if (!b) return; b.dataset.n = n || ""; b.setAttribute("aria-label", "المهام الجانبية" + (n ? " (" + n + ")" : "")); }
+function sideBadge() { const n = S.tasks.filter((t) => !t.d).length, b = $("#side"); if (!b) return; b.dataset.n = n || ""; b.dataset.p = n ? minP(S.tasks) : ""; b.setAttribute("aria-label", "المهام الجانبية" + (n ? " (" + n + ")" : "")); }
 function openSide() {
   const draw = () => {
     dlg(`<h3>المهام الجانبية</h3><p class="note">مهام عامة غير مرتبطة بعقدة معينة.</p>
-      <div class="rows">${S.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة"><input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") || '<p class="note">لا توجد مهام.</p>'}</div>
-      <div class="row"><input id="stNew" placeholder="مهمة جديدة ثم Enter" maxlength="100"><button class="btn pri" id="stAdd">إضافة</button></div>
+      <div class="rows">${S.tasks.map((t, i) => `<div class="tk${t.d ? " done" : ""}"><input type="checkbox" data-i="${i}" ${t.d ? "checked" : ""} aria-label="منجزة">${taskDot(`data-pi="${i}"`, t.p)}<input class="tx" data-t="${i}" maxlength="100" value="${esc(t.t)}"><button class="x" data-r="${i}" aria-label="حذف المهمة">×</button></div>`).join("") || '<p class="note">لا توجد مهام.</p>'}</div>
+      <div class="row">${taskDot('id="stP"', newP)}<input id="stNew" placeholder="مهمة جديدة ثم Enter" maxlength="100"><button class="btn pri" id="stAdd">إضافة</button></div>
       <div class="row end">${S.tasks.some((t) => t.d) ? '<button class="btn" id="stClr">حذف المنجز</button>' : ""}<button class="btn" id="dClose">تم</button></div>`);
     const sync = () => { commit(); sideBadge(); };
-    const add = () => { const v = $("#stNew").value.trim(); if (!v) return; if (S.tasks.length >= 60) return toast("وصلت للحد الأقصى"); S.tasks.push({ t: v, d: false }); sync(); draw(); $("#stNew").focus(); };
+    const add = () => { const v = $("#stNew").value.trim(); if (!v) return; if (S.tasks.length >= 60) return toast("وصلت للحد الأقصى"); S.tasks.push({ t: v, d: false, p: newP }); sync(); draw(); $("#stNew").focus(); };
     $("#stAdd").onclick = add; $("#stNew").onkeydown = (e) => { if (e.key === "Enter") add(); };
     $("#dClose").onclick = () => ($("#dlg").hidden = true);
     const clr = $("#stClr"); if (clr) clr.onclick = () => { S.tasks = S.tasks.filter((t) => !t.d); sync(); draw(); };
     $$("#dbox [data-i]").forEach((c) => (c.onchange = () => { S.tasks[+c.dataset.i].d = c.checked; sync(); draw(); }));
     $$("#dbox [data-t]").forEach((c) => (c.onchange = () => { const v = c.value.trim(); if (v) S.tasks[+c.dataset.t].t = v; else S.tasks.splice(+c.dataset.t, 1); sync(); draw(); }));
     $$("#dbox [data-r]").forEach((c) => (c.onclick = () => { S.tasks.splice(+c.dataset.r, 1); sync(); draw(); }));
+    $$("#dbox [data-pi]").forEach((c) => (c.onclick = () => { const t = S.tasks[+c.dataset.pi]; t.p = (t.p || 1) % 3 + 1; sync(); draw(); }));
+    $("#stP").onclick = () => { const v = $("#stNew").value; newP = newP % 3 + 1; draw(); $("#stNew").value = v; $("#stNew").focus(); };
   };
   draw();
 }
@@ -550,7 +558,7 @@ async function pngExport() {
     c.fillStyle = col; c.save(); rr(c, r.x, r.y, r.w, r.h, 14); c.clip(); c.fillRect(r.x, r.y, r.w, 5); c.restore();
     const rx = r.x + r.w - 11; let y = r.y + 30; c.textAlign = "right";
     const ot = openTasks(n);
-    if (ot) { c.fillStyle = "#ff9f43"; c.beginPath(); c.arc(r.x + r.w - 2, r.y + 2, 11, 0, 7); c.fill(); c.fillStyle = "#1b1206"; c.font = "800 12px Cairo, sans-serif"; c.textAlign = "center"; c.fillText(String(ot), r.x + r.w - 2, r.y + 6.5); c.textAlign = "right"; }
+    if (ot) { c.fillStyle = PCOL[minP(n.tasks)] || "#ff5d6c"; c.beginPath(); c.arc(r.x + r.w - 2, r.y + 2, 11, 0, 7); c.fill(); c.fillStyle = "#1b1206"; c.font = "800 12px Cairo, sans-serif"; c.textAlign = "center"; c.fillText(String(ot), r.x + r.w - 2, r.y + 6.5); c.textAlign = "right"; }
     const an = accName(n.account);
     if (an) { c.font = "600 11px Cairo, sans-serif"; const tw = Math.min(c.measureText(an).width, 90) + 14; c.fillStyle = V("--card2"); rr(c, r.x + 10, r.y + 11, tw, 20, 10); c.fill(); c.fillStyle = V("--mut"); c.textAlign = "left"; c.direction = "ltr"; c.fillText(an, r.x + 17, r.y + 25, 80); c.direction = "rtl"; c.textAlign = "right"; }
     c.fillStyle = V("--ink"); c.font = "800 15px Cairo, sans-serif"; c.fillText((n.emoji || TYPES[n.type].em) + " " + (n.title || "بدون اسم"), rx, y, r.w - 22);

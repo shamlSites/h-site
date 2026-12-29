@@ -169,3 +169,10 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .login .big{width:56px;height:56px;border-radius:16px;font-size:30px}
 .login p{margin:0;color:var(--mut);min-height:1.5em}
 .dlg input.clr{flex:none;width:44px;padding:2px;height:38px}
+
+.pr{flex:none;width:20px;height:20px;border-radius:50%;border:0;cursor:pointer;padding:0;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 22%,transparent)}
+.pr.p1{background:#ff5d6c;color:#ff5d6c}.pr.p2{background:#f2c14e;color:#f2c14e}.pr.p3{background:#5ec27a;color:#5ec27a}
+.node .todo.p1{background:#ff5d6c;color:#fff}.node .todo.p2{background:#f2c14e;color:#1b1206}.node .todo.p3{background:#5ec27a;color:#06210f}
+.node .todo.in{background:transparent}
+.node .todo.in.p1{color:#ff5d6c;border:2px solid #ff5d6c}.node .todo.in.p2{color:#f2c14e;border:2px solid #f2c14e}.node .todo.in.p3{color:#5ec27a;border:2px solid #5ec27a}
+.side[data-p="1"]::after{background:#ff5d6c!important;color:#fff!important}.side[data-p="2"]::after{background:#f2c14e!important}.side[data-p="3"]::after{background:#5ec27a!important}
