@@ -352,9 +352,10 @@ function openSync() {
   const draw = () => {
     dlg(SY.id ? `<h3>المزامنة</h3><p class="note">هذا الجهاز مربوط. أي تعديل ينتقل لبقية الأجهزة المربوطة بنفس الكلمة.</p>
       <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p>
+      <p class="note">رمز الربط: <b dir="ltr">${esc(SY.id.slice(0, 6))}</b> — لازم يتطابق في كل الأجهزة. عقد هذا الجهاز: <b>${S.nodes.length}</b></p>
       <div class="row end"><button class="btn" id="syNow">مزامنة الآن</button><button class="btn danger" id="syOff">فصل هذا الجهاز</button><button class="btn" id="dClose">تم</button></div>`
     : `<h3>المزامنة</h3><p class="note">اكتب كلمة مزامنة طويلة (جملة من 4 كلمات أو أكثر). أدخل نفس الكلمة في الجوال ليظهر نفس المحتوى. لا تستخدم كلمة مرور حسابك، ولا تشاركها.</p>
-      <div class="row"><input id="syPass" type="password" autocomplete="off" placeholder="كلمة المزامنة" maxlength="100"><button class="btn pri" id="syOn">ربط</button></div>
+      <div class="row"><input id="syPass" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="كلمة المزامنة" maxlength="100"><button class="btn pri" id="syOn">ربط</button></div>
       <p class="note">الحالة: <b id="syState">${esc(syState)}</b></p><div class="row end"><button class="btn" id="dClose">إغلاق</button></div>`);
     $("#dClose").onclick = () => ($("#dlg").hidden = true);
     const now = $("#syNow"); if (now) now.onclick = async () => { syState = "…"; syUi(); await pull(); await push(); };
@@ -366,7 +367,7 @@ function openSync() {
         const { data } = await api("GET");
         if (data && data.nodes && data.nodes.length && S.nodes.length && !confirm("يوجد محتوى محفوظ بهذه الكلمة. هل تستبدل محتوى هذا الجهاز به؟")) { await push(); }
         else if (data && data.nodes) await pull(true); else await push();
-        syState = "تمت المزامنة";
+        syState = "تمت المزامنة (" + S.nodes.length + " عقدة)";
       } catch (e) { SY = {}; saveSY(); syState = e.message === "401" || e.message === "403" ? "مرفوض من السيرفر (القواعد)" : "تعذّر الاتصال"; }
       draw();
     }; on.onclick = go; $("#syPass").onkeydown = (e) => { if (e.key === "Enter") go(); }; }
