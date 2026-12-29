@@ -234,10 +234,19 @@ function renderPanel() {
       <div class="note" style="font-size:13px;color:var(--mut)">${esc(A.title || "…")} ← ${esc(B.title || "…")}</div>
       <div><label for="f-a">الحساب المستخدم في هذا الربط</label>${accSelect(e.account, "f-a")}</div>
       <div><label for="f-l">اسم الرابط (اختياري)</label><input id="f-l" maxlength="40" value="${esc(e.label)}" placeholder="مثال: بناء، نشر، يستخدم"></div>
-      <div class="acts"><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
+      <div class="acts"><button class="btn" id="f-i">＋ مربع في المنتصف</button><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
     $("#f-l").addEventListener("input", (ev) => { e.label = ev.target.value; drawEdges(); updateDim(); commitSoon(); });
     $("#f-l").addEventListener("change", commit);
     wireAcc("#f-a", (v) => { e.account = v; commit(); drawEdges(); updateDim(); });
+    $("#f-i").onclick = () => {
+      const A2 = rect(e.a), B2 = rect(e.b); if (!A2 || !B2) return;
+      const n = addNode((A2.x + A2.w / 2 + B2.x + B2.w / 2) / 2, (A2.y + A2.h / 2 + B2.y + B2.h / 2) / 2 + 40, (nodeById(par(e)) || {}).type);
+      if (!n) return;
+      const fromA = par(e) === e.a, oldB = e.b;
+      e.b = n.id; e.p = fromA ? e.a : n.id;
+      S.edges.push({ id: uid(), a: n.id, b: oldB, p: fromA ? n.id : oldB, label: "", account: "" });
+      commit(); renderNodes(); select({ kind: "node", id: n.id }); setTimeout(() => { const t = $("#f-t"); t && t.focus(); }, 30);
+    };
     $("#f-r").onclick = () => { const t = e.a; e.a = e.b; e.b = t; commit(); renderNodes(); renderPanel(); };
     $("#f-x").onclick = delSel;
   }
