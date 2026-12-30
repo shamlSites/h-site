@@ -50,7 +50,7 @@ function clean(d) {
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
     if (!e || !ids.has(e.a) || !ids.has(e.b) || e.a === e.b) return;
     const k = e.a + ">" + e.b; if (seen.has(k)) return; seen.add(k);
-    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), account: aids.has(e.account) ? e.account : "" });
+    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), dash: !!e.dash, straight: !!e.straight, w: [1, 2, 3, 5].includes(+e.w) ? +e.w : 2, account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
   return { items: cleanItems(d.items), itemsOff: !!d.itemsOff, nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
@@ -176,12 +176,13 @@ function drawEdges() {
   const svg = $("#edges"); let h = "";
   S.edges.forEach((e) => {
     const A = rect(e.a), B = rect(e.b); if (!A || !B) return;
-    const p = anchors(A, B), d = `M${p[0].x},${p[0].y} C${p[1].x},${p[1].y} ${p[2].x},${p[2].y} ${p[3].x},${p[3].y}`;
+    const p = anchors(A, B), d = e.straight ? `M${p[0].x},${p[0].y} L${p[3].x},${p[3].y}` : `M${p[0].x},${p[0].y} C${p[1].x},${p[1].y} ${p[2].x},${p[2].y} ${p[3].x},${p[3].y}`;
+    if (e.straight) { p[1] = { x: p[0].x + (p[3].x - p[0].x) / 3, y: p[0].y + (p[3].y - p[0].y) / 3 }; p[2] = { x: p[0].x + (p[3].x - p[0].x) * 2 / 3, y: p[0].y + (p[3].y - p[0].y) * 2 / 3 }; }
     const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10;
     const ar = `M${p[3].x},${p[3].y} L${p[3].x - s * Math.cos(ang - 0.45)},${p[3].y - s * Math.sin(ang - 0.45)} L${p[3].x - s * Math.cos(ang + 0.45)},${p[3].y - s * Math.sin(ang + 0.45)}Z`;
     const m = bez(p, 0.5);
     const ec = `var(--t-${(nodeById(e.a) || {}).type || "idea"})`;
-    h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${edgeText(e, m)}</g>`;
+    h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec};stroke-width:${e.w || 2}px;${e.dash ? "stroke-dasharray:" + (6 + (e.w || 2) * 2) + " " + (5 + (e.w || 2) * 2) : ""}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${edgeText(e, m)}</g>`;
   });
   svg.innerHTML = h;
   svg.querySelectorAll("g").forEach((g) => { const ah = g.querySelector(".ah"); if (ah) { ah.style.fill = g.classList.contains("sel") ? "var(--acc)" : g.dataset.c; ah.style.stroke = "none"; } });
@@ -248,10 +249,14 @@ function renderPanel() {
       <div class="note" style="font-size:13px;color:var(--mut)">${esc(A.title || "…")} ← ${esc(B.title || "…")}</div>
       <div><label for="f-a">الحساب المستخدم في هذا الربط</label>${accSelect(e.account, "f-a")}</div>
       <div><label for="f-l">اسم الرابط (اختياري)</label><input id="f-l" maxlength="40" value="${esc(e.label)}" placeholder="مثال: بناء، نشر، يستخدم"></div>
+      <div class="acts"><button class="btn" id="f-ds">${e.dash ? "خط متصل" : "خط متقطع"}</button><button class="btn" id="f-st">${e.straight ? "منحني" : "مستقيم"}</button><button class="btn" id="f-w">السماكة: ${e.w || 2}</button></div>
       <div class="acts"><button class="btn" id="f-i">＋ مربع في المنتصف</button><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
     $("#f-l").addEventListener("input", (ev) => { e.label = ev.target.value; drawEdges(); updateDim(); commitSoon(); });
     $("#f-l").addEventListener("change", commit);
     wireAcc("#f-a", (v) => { e.account = v; commit(); drawEdges(); updateDim(); });
+    $("#f-ds").onclick = () => { e.dash = !e.dash; commit(); drawEdges(); renderPanel(); };
+    $("#f-st").onclick = () => { e.straight = !e.straight; commit(); drawEdges(); renderPanel(); };
+    $("#f-w").onclick = () => { const o = [1, 2, 3, 5]; e.w = o[(o.indexOf(e.w || 2) + 1) % o.length]; commit(); drawEdges(); renderPanel(); };
     $("#f-i").onclick = () => {
       const A2 = rect(e.a), B2 = rect(e.b); if (!A2 || !B2) return;
       const n = addNode((A2.x + A2.w / 2 + B2.x + B2.w / 2) / 2, (A2.y + A2.h / 2 + B2.y + B2.h / 2) / 2 + 40, (nodeById(par(e)) || {}).type);
@@ -552,11 +557,27 @@ function zoomAt(px, py, f) {
   v.k = k; v.x = px - br.left - wx * k; v.y = py - br.top - wy * k; applyView(); persist();
 }
 board.addEventListener("wheel", (ev) => { ev.preventDefault(); zoomAt(ev.clientX, ev.clientY, Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0016))); }, { passive: false });
+function autoLayout() {
+  if (!S.nodes.length) return toast("لا توجد عقد");
+  const kids = {}, hasPar = new Set(); S.edges.forEach((e) => { (kids[par(e)] = kids[par(e)] || []).push(chi(e)); hasPar.add(chi(e)); });
+  const seen = new Set(), pos = {}; let slot = 0;
+  const walk = (id, d) => {
+    seen.add(id); const ch = (kids[id] || []).filter((c) => !seen.has(c)); let xs = [];
+    ch.forEach((c) => { if (!seen.has(c)) xs.push(walk(c, d + 1)); });
+    const x = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : slot++;
+    pos[id] = { x, d }; return x;
+  };
+  S.nodes.filter((n) => !hasPar.has(n.id)).forEach((n) => { if (!seen.has(n.id)) walk(n.id, 0); });
+  S.nodes.forEach((n) => { if (!seen.has(n.id)) walk(n.id, 0); });
+  S.nodes.forEach((n) => { const q = pos[n.id]; if (q) { n.x = snapv(q.x * 240); n.y = snapv(q.d * 200); } });
+  commit(); renderNodes(); drawEdges(); fit(); toast("تم الترتيب. يمكنك التراجع بزر ↶");
+}
 function fit() {
   const hid = hiddenSet(), ns = S.nodes.filter((n) => !hid.has(n.id)); const br = board.getBoundingClientRect();
   if (!ns.length) { S.view = { x: br.width / 2, y: br.height / 2, k: 1 }; applyView(); return; }
   let x1 = 1e9, y1 = 1e9, x2 = -1e9, y2 = -1e9;
   ns.forEach((n) => { const r = rect(n.id); if (!r) return; x1 = Math.min(x1, r.x); y1 = Math.min(y1, r.y); x2 = Math.max(x2, r.x + r.w); y2 = Math.max(y2, r.y + r.h + 14); });
+  const ib = itemsBounds(); if (ib) { x1 = Math.min(x1, ib[0]); y1 = Math.min(y1, ib[1]); x2 = Math.max(x2, ib[2]); y2 = Math.max(y2, ib[3]); }
   const top = 110, pad = 30, w = x2 - x1, h = y2 - y1, k = clampK(Math.min((br.width - pad * 2) / w, (br.height - top - pad) / h, 1.2));
   S.view = { k, x: (br.width - w * k) / 2 - x1 * k, y: top + (br.height - top - pad - h * k) / 2 - y1 * k }; applyView(); persist();
 }
@@ -622,6 +643,7 @@ menu.addEventListener("click", (e) => {
   if (a === "png") pngExport();
   if (a === "accounts") openAccounts();
   if (a === "items") toggleItems();
+  if (a === "layout") autoLayout();
   if (a === "types") openTypes();
   if (a === "side") openSide();
   if (a === "sync") openSync();
