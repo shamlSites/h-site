@@ -50,7 +50,7 @@ function clean(d) {
   (d.edges || []).slice(0, MAXN * 3).forEach((e) => {
     if (!e || !ids.has(e.a) || !ids.has(e.b) || e.a === e.b) return;
     const k = e.a + ">" + e.b; if (seen.has(k)) return; seen.add(k);
-    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), dash: !!e.dash, straight: !!e.straight, w: [1, 2, 3, 5].includes(+e.w) ? +e.w : 2, account: aids.has(e.account) ? e.account : "" });
+    edges.push({ id: String(e.id || uid()).slice(0, 20), a: e.a, b: e.b, p: e.p === e.b ? e.b : e.a, label: String(e.label || "").slice(0, 40), dash: !!e.dash, straight: !!e.straight, path: Array.isArray(e.path) && e.path.length ? e.path.slice(0, 14).map((p) => [Math.max(-1e5, Math.min(1e5, +(p && p[0]) || 0)), Math.max(-1e5, Math.min(1e5, +(p && p[1]) || 0))]) : null, w: [1, 2, 3, 5].includes(+e.w) ? +e.w : 2, account: aids.has(e.account) ? e.account : "" });
   });
   const v = d.view || {};
   return { items: cleanItems(d.items), itemsOff: !!d.itemsOff, nodes, edges, accounts, types, tasks: (Array.isArray(d.tasks) ? d.tasks : []).slice(0, 60).map((t) => ({ t: String((t && t.t) || "").slice(0, 100), d: !!(t && t.d), p: [1, 2, 3].includes(+(t && t.p)) ? +t.p : 1 })).filter((t) => t.t), t: +d.t || 0, view: { x: +v.x || 0, y: +v.y || 0, k: Math.min(3, Math.max(0.15, +v.k || 1)) }, theme: d.theme === "light" ? "light" : "dark" };
@@ -172,15 +172,29 @@ function edgeText(e, m) {
   if (e.label && ac) return `<text x="${m.x}" y="${m.y - 2}">${esc(e.label)}</text><text class="ac" x="${m.x}" y="${m.y + 15}">${esc(ac)}</text>`;
   return `<text class="${ac && !e.label ? "ac" : ""}" x="${m.x}" y="${m.y + 4}">${esc(e.label || ac)}</text>`;
 }
+function borderPt(R, x, y) {
+  const cx = R.x + R.w / 2, cy = R.y + R.h / 2, dx = x - cx, dy = y - cy; if (!dx && !dy) return { x: cx, y: cy };
+  const t = Math.min(dx ? R.w / 2 / Math.abs(dx) : 1e9, dy ? R.h / 2 / Math.abs(dy) : 1e9); return t >= 1 ? { x: cx, y: cy } : { x: cx + dx * t, y: cy + dy * t };
+}
+function pathPts(e, A, B) { const w = e.path, s0 = borderPt(A, w[0][0], w[0][1]), t0 = borderPt(B, w[w.length - 1][0], w[w.length - 1][1]); return [[s0.x, s0.y], ...w, [t0.x, t0.y]]; }
+function polyMid(q) {
+  let L = 0; for (let n = 1; n < q.length; n++) L += Math.hypot(q[n][0] - q[n - 1][0], q[n][1] - q[n - 1][1]);
+  let h = L / 2; for (let n = 1; n < q.length; n++) { const sg = Math.hypot(q[n][0] - q[n - 1][0], q[n][1] - q[n - 1][1]); if (h <= sg && sg) return { x: q[n - 1][0] + (q[n][0] - q[n - 1][0]) * (h / sg), y: q[n - 1][1] + (q[n][1] - q[n - 1][1]) * (h / sg) }; h -= sg; }
+  return { x: q[0][0], y: q[0][1] };
+}
+function edgeGeom(e, A, B) {
+  if (e.path && e.path.length) { const q = pathPts(e, A, B), l = q[q.length - 1], pv = q[q.length - 2]; return { d: smooth(q), end: { x: l[0], y: l[1] }, ang: Math.atan2(l[1] - pv[1], l[0] - pv[0]), m: polyMid(q) }; }
+  const p = anchors(A, B);
+  if (e.straight) { p[1] = { x: p[0].x + (p[3].x - p[0].x) / 3, y: p[0].y + (p[3].y - p[0].y) / 3 }; p[2] = { x: p[0].x + (p[3].x - p[0].x) * 2 / 3, y: p[0].y + (p[3].y - p[0].y) * 2 / 3 }; }
+  const a = bez(p, 0.97), d = e.straight ? `M${p[0].x},${p[0].y} L${p[3].x},${p[3].y}` : `M${p[0].x},${p[0].y} C${p[1].x},${p[1].y} ${p[2].x},${p[2].y} ${p[3].x},${p[3].y}`;
+  return { d, end: p[3], ang: Math.atan2(p[3].y - a.y, p[3].x - a.x), m: bez(p, 0.5), p };
+}
 function drawEdges() {
   const svg = $("#edges"); let h = "";
   S.edges.forEach((e) => {
     const A = rect(e.a), B = rect(e.b); if (!A || !B) return;
-    const p = anchors(A, B), d = e.straight ? `M${p[0].x},${p[0].y} L${p[3].x},${p[3].y}` : `M${p[0].x},${p[0].y} C${p[1].x},${p[1].y} ${p[2].x},${p[2].y} ${p[3].x},${p[3].y}`;
-    if (e.straight) { p[1] = { x: p[0].x + (p[3].x - p[0].x) / 3, y: p[0].y + (p[3].y - p[0].y) / 3 }; p[2] = { x: p[0].x + (p[3].x - p[0].x) * 2 / 3, y: p[0].y + (p[3].y - p[0].y) * 2 / 3 }; }
-    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10;
-    const ar = `M${p[3].x},${p[3].y} L${p[3].x - s * Math.cos(ang - 0.45)},${p[3].y - s * Math.sin(ang - 0.45)} L${p[3].x - s * Math.cos(ang + 0.45)},${p[3].y - s * Math.sin(ang + 0.45)}Z`;
-    const m = bez(p, 0.5);
+    const G = edgeGeom(e, A, B), d = G.d, s = 10, ang = G.ang, m = G.m;
+    const ar = `M${G.end.x},${G.end.y} L${G.end.x - s * Math.cos(ang - 0.45)},${G.end.y - s * Math.sin(ang - 0.45)} L${G.end.x - s * Math.cos(ang + 0.45)},${G.end.y - s * Math.sin(ang + 0.45)}Z`;
     const ec = `var(--t-${(nodeById(e.a) || {}).type || "idea"})`;
     h += `<g data-e="${e.id}" data-c="${ec}" class="${sel && sel.kind === "edge" && sel.id === e.id ? "sel" : ""}"><path class="vis" style="stroke:${ec};stroke-width:${e.w || 2}px;${e.dash ? "stroke-dasharray:" + (6 + (e.w || 2) * 2) + " " + (5 + (e.w || 2) * 2) : ""}" d="${d}"/><path d="${ar}" class="vis ah"/><path class="hit" d="${d}"/>${edgeText(e, m)}</g>`;
   });
@@ -250,10 +264,13 @@ function renderPanel() {
       <div><label for="f-a">الحساب المستخدم في هذا الربط</label>${accSelect(e.account, "f-a")}</div>
       <div><label for="f-l">اسم الرابط (اختياري)</label><input id="f-l" maxlength="40" value="${esc(e.label)}" placeholder="مثال: بناء، نشر، يستخدم"></div>
       <div class="acts"><button class="btn" id="f-ds">${e.dash ? "خط متصل" : "خط متقطع"}</button><button class="btn" id="f-st">${e.straight ? "منحني" : "مستقيم"}</button><button class="btn" id="f-w">السماكة: ${e.w || 2}</button></div>
+      <div class="acts"><button class="btn" id="f-dr">✎ ارسم المسار بنفسي</button>${e.path ? '<button class="btn" id="f-auto">تلقائي</button>' : ""}</div>
       <div class="acts"><button class="btn" id="f-i">＋ مربع في المنتصف</button><button class="btn" id="f-r">عكس الاتجاه</button><button class="btn danger" id="f-x">حذف</button></div>`;
     $("#f-l").addEventListener("input", (ev) => { e.label = ev.target.value; drawEdges(); updateDim(); commitSoon(); });
     $("#f-l").addEventListener("change", commit);
     wireAcc("#f-a", (v) => { e.account = v; commit(); drawEdges(); updateDim(); });
+    $("#f-dr").onclick = () => { $("#panel").hidden = true; setEdgeDraw(e.id); };
+    const au = $("#f-auto"); if (au) au.onclick = () => { e.path = null; commit(); drawEdges(); renderPanel(); renderHandles(); };
     $("#f-ds").onclick = () => { e.dash = !e.dash; commit(); drawEdges(); renderPanel(); };
     $("#f-st").onclick = () => { e.straight = !e.straight; commit(); drawEdges(); renderPanel(); };
     $("#f-w").onclick = () => { const o = [1, 2, 3, 5]; e.w = o[(o.indexOf(e.w || 2) + 1) % o.length]; commit(); drawEdges(); renderPanel(); };
@@ -261,12 +278,12 @@ function renderPanel() {
       const A2 = rect(e.a), B2 = rect(e.b); if (!A2 || !B2) return;
       const n = addNode((A2.x + A2.w / 2 + B2.x + B2.w / 2) / 2, (A2.y + A2.h / 2 + B2.y + B2.h / 2) / 2 + 40, (nodeById(par(e)) || {}).type);
       if (!n) return;
-      const fromA = par(e) === e.a, oldB = e.b;
+      const fromA = par(e) === e.a, oldB = e.b; e.path = null;
       e.b = n.id; e.p = fromA ? e.a : n.id;
       S.edges.push({ id: uid(), a: n.id, b: oldB, p: fromA ? n.id : oldB, label: "", account: "" });
       commit(); renderNodes(); select({ kind: "node", id: n.id }); setTimeout(() => { const t = $("#f-t"); t && t.focus(); }, 30);
     };
-    $("#f-r").onclick = () => { const t = e.a; e.a = e.b; e.b = t; commit(); renderNodes(); renderPanel(); };
+    $("#f-r").onclick = () => { const t = e.a; e.a = e.b; e.b = t; if (e.path) e.path = e.path.slice().reverse(); commit(); renderNodes(); renderPanel(); };
     $("#f-x").onclick = delSel;
   }
   $("#px").onclick = () => select(null);
@@ -600,13 +617,13 @@ async function pngExport() {
   c.direction = "rtl"; c.textBaseline = "alphabetic";
   itemsPNG(c, V, "shapes"); c.direction = "rtl"; c.textAlign = "right";
   S.edges.forEach((e) => {
-    if (!R[e.a] || !R[e.b]) return; const p = anchors(R[e.a], R[e.b]);
-    c.strokeStyle = tcol(nodeById(e.a).type); c.lineWidth = 2; c.beginPath(); c.moveTo(p[0].x, p[0].y); c.bezierCurveTo(p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y); c.stroke();
-    const a = bez(p, 0.97), ang = Math.atan2(p[3].y - a.y, p[3].x - a.x), s = 10; c.fillStyle = tcol(nodeById(e.a).type); c.beginPath(); c.moveTo(p[3].x, p[3].y);
-    c.lineTo(p[3].x - s * Math.cos(ang - 0.45), p[3].y - s * Math.sin(ang - 0.45)); c.lineTo(p[3].x - s * Math.cos(ang + 0.45), p[3].y - s * Math.sin(ang + 0.45)); c.fill();
+    if (!R[e.a] || !R[e.b]) return; const G = edgeGeom(e, R[e.a], R[e.b]), col = tcol(nodeById(e.a).type);
+    c.strokeStyle = col; c.lineWidth = e.w || 2; c.setLineDash(e.dash ? [6 + (e.w || 2) * 2, 5 + (e.w || 2) * 2] : []); c.stroke(new Path2D(G.d)); c.setLineDash([]);
+    const s = 10, ang = G.ang; c.fillStyle = col; c.beginPath(); c.moveTo(G.end.x, G.end.y);
+    c.lineTo(G.end.x - s * Math.cos(ang - 0.45), G.end.y - s * Math.sin(ang - 0.45)); c.lineTo(G.end.x - s * Math.cos(ang + 0.45), G.end.y - s * Math.sin(ang + 0.45)); c.fill();
     const ac = accName(e.account);
     if (e.label || ac) {
-      const m = bez(p, 0.5); c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5;
+      const m = G.m; c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.lineWidth = 5;
       const lines = e.label && ac ? [[e.label, m.y - 2, "--ink"], [ac, m.y + 15, "--acc"]] : [[e.label || ac, m.y + 4, e.label ? "--ink" : "--acc"]];
       lines.forEach(([t, y, col]) => { c.strokeStyle = V("--bg"); c.strokeText(t, m.x, y); c.fillStyle = V(col); c.fillText(t, m.x, y); });
     }
