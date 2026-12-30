@@ -209,3 +209,11 @@ button,[role=button],.chip{user-select:none;-webkit-user-select:none;-webkit-tou
 .toolmenu button{background:none;border:0;color:var(--ink);font:inherit;text-align:right;padding:9px 14px;border-radius:9px;cursor:pointer;min-width:140px}
 @media (hover:hover) and (pointer:fine){.toolmenu button:hover{background:var(--card2)}}
 .toolmenu button:active{background:var(--card2)}
+
+.ti{position:absolute;white-space:pre;font-weight:700;line-height:1.25;cursor:grab;padding:2px 4px;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+.ti.sel{outline:2px dashed var(--acc);outline-offset:3px}
+.shapes .lbl{font-size:15px;font-weight:700;pointer-events:none}
+.pm{display:flex;gap:4px}
+.pm .btn{padding:4px 10px;height:30px;font-size:12.5px}
+.pm .btn.on{background:var(--acc);border-color:var(--acc);color:#0b0f1a}
+.toolmenu{max-height:60dvh;overflow:auto}
